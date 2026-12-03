@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { saveOrganizationAction, type OrganizationFormState } from "@/app/actions/organizations";
+import { useState, useTransition, type FormEvent } from "react";
+import { useRouter, unstable_rethrow } from "next/navigation";
+import { saveOrganizationAction } from "@/app/actions/organizations";
+import { useToast } from "@/components/toast-provider";
 import { ORG_STATUSES, ORG_TYPES, type DashUser, type Organization, type OrgType } from "@/lib/types";
 
 export default function OrganizationForm({
@@ -15,23 +16,44 @@ export default function OrganizationForm({
   canAssignOwner?: boolean;
 }) {
   const router = useRouter();
-  const [state, action, pending] = useActionState<OrganizationFormState, FormData>(saveOrganizationAction, null);
-  // "Other" is the only kind that needs words of its own, so the box that asks
-  // for them only exists while it is chosen.
+  const [pending, startTransition] = useTransition();
+  const { notify, dismiss } = useToast();
   const [kind, setKind] = useState<OrgType>(organization?.org_type ?? "partner");
 
-  useEffect(() => {
-    if (!state?.ok || !state.organization) return;
-    if (!organization) router.replace(`/organizations/${state.organization.id}`);
-    else router.refresh();
-  }, [state, organization, router]);
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const form = new FormData(event.currentTarget);
+    const bytes = form.getAll("files").reduce((total, file) => total + (file instanceof File ? file.size : 0), 0);
+    if (bytes > 20 * 1024 * 1024) {
+      notify("The selected files exceed 20 MB. Choose smaller files; your company details have been kept.");
+      return;
+    }
+    dismiss();
+    startTransition(async () => {
+      try {
+        const result = await saveOrganizationAction(null, form);
+        if (result?.error) {
+          notify(result.error);
+          return;
+        }
+        if (!result?.ok || !result.organization?.id) {
+          notify("The CRM could not confirm the save. Your details are still here. Check Companies before trying again.");
+          return;
+        }
+        notify(result.warning || (organization ? "Company updated." : "Company created."), result.warning ? "warning" : "success");
+        if (!organization) router.replace(`/organizations/${result.organization.id}`);
+        else router.refresh();
+      } catch (error) {
+        unstable_rethrow(error);
+        notify("The connection was interrupted. Your details are still here. Check Companies before trying again to avoid a duplicate.");
+      }
+    });
+  }
 
   return (
-    <form action={action} className="card qt-form">
+    <form onSubmit={submit} className="card qt-form" aria-busy={pending}>
       <input type="hidden" name="id" value={organization?.id ?? ""} />
-
-      {state?.error && <div className="msg err">{state.error}</div>}
-      {state?.ok && <div className="msg ok">{state.warning ?? "Saved."}</div>}
 
       <h2>{organization ? "Company details" : "Create company"}</h2>
       <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "0 0 14px", lineHeight: 1.5 }}>

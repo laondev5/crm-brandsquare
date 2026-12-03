@@ -309,6 +309,14 @@
   .msg.ok { background: #eaf6f1; border: 1px solid #b9e2d3; color: #0f6e56; }
   .msg.warn { background: #fdf6ea; border: 1px solid #eddcbc; color: #854f0b; }
   
+  .feedback-toasts { position: fixed; top: 18px; right: 18px; z-index: 100; width: min(440px, calc(100vw - 36px)); pointer-events: none; }
+  .feedback-toast { display: flex; align-items: flex-start; gap: 16px; padding: 16px; border: 1px solid var(--line); border-left: 4px solid var(--err); border-radius: 12px; background: #fff; color: var(--ink); box-shadow: 0 8px 32px #07003a24; pointer-events: auto; }
+  .feedback-toast.is-success { border-left-color: var(--ok); }
+  .feedback-toast.is-warning { border-left-color: var(--warn); }
+  .feedback-toast p { flex: 1; margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+  .feedback-toast button { display: grid; place-items: center; flex-shrink: 0; padding: 4px; background: transparent; border: 0; border-radius: 4px; color: var(--txt); cursor: pointer; }
+  .feedback-toast button:focus-visible { outline: 2px solid var(--pd); outline-offset: 2px; }
+
   /* ---------- tabs ---------- */
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
   .tabs a {

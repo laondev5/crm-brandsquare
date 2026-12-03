@@ -7,6 +7,7 @@ import QuoteEditor from "../editor";
 import SendQuote from "./send";
 import QuoteStatus from "./status";
 import RaiseInvoice from "./raise";
+import DeleteDocument from "../../delete-document";
 
 export default async function QuotePage({ params }: { params: Promise<{ id: string }> }) {
   const me = await requireMember();
@@ -50,6 +51,15 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
         <Link href="/quotes" className="btn ghost">
           All quotations
         </Link>
+        {isAdminRole(me.role) && (
+          <DeleteDocument
+            kind="quote"
+            id={quote.id}
+            what={`quotation ${quote.ref}`}
+            redirectTo="/quotes"
+            label="Delete quotation"
+          />
+        )}
       </div>
 
       <QuoteEditor quote={quote} defaults={settings?.settings ?? null} canEdit={canWrite} />
@@ -81,7 +91,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           </div>
         )}
 
-        {canWrite && <QuoteStatus quote={quote} canDelete={isAdminRole(me.role)} />}
+        {canWrite && <QuoteStatus quote={quote} />}
       </div>
     </>
   );

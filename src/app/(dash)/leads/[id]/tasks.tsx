@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { useToast } from "@/components/toast-provider";
 import { addTaskAction, deleteTaskAction, setTaskDoneAction } from "@/app/actions/tasks";
 import type { DashUser, Task } from "@/lib/types";
 
@@ -27,15 +29,26 @@ export default function Tasks({
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
   const [assignee, setAssignee] = useState(String(meId));
-  const [err, setErr] = useState("");
+  const { notify, dismiss } = useToast();
   const [busy, startTransition] = useTransition();
 
-  const run = (fn: () => Promise<{ tasks: Task[] } | { error: string }>) => {
-    setErr("");
+  const run = (fn: () => Promise<{ tasks: Task[] } | { error: string }>, onSuccess?: () => void) => {
+    if (busy) return;
+    dismiss();
     startTransition(async () => {
-      const res = await fn();
-      if ("error" in res) setErr(res.error);
-      else setTasks(res.tasks);
+      try {
+        const res = await fn();
+        if (res && "error" in res) notify(res.error);
+        else if (res && "tasks" in res && Array.isArray(res.tasks)) {
+          setTasks(res.tasks);
+          onSuccess?.();
+        } else {
+          notify("The change could not be confirmed. Refresh Tasks before trying again; your entry has been kept.");
+        }
+      } catch (error) {
+        unstable_rethrow(error);
+        notify("The connection was interrupted. Your entry has been kept. Check Tasks before trying again.");
+      }
     });
   };
 
@@ -46,22 +59,20 @@ export default function Tasks({
     <div className="card">
       <h2>Follow-ups</h2>
 
-      {err && <div className="msg err">{err}</div>}
-
       <form
         className="row"
         style={{ marginBottom: 14 }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!title.trim()) return;
-          run(async () => {
-            const r = await addTaskAction(leadId, title, due, Number(assignee) || meId);
-            if (!("error" in r)) {
-              setTitle("");
-              setDue("");
-              setAssignee(String(meId));
-            }
-            return r;
+          if (!title.trim()) {
+            notify("Give the follow-up a name.");
+            return;
+          }
+          run(() => addTaskAction(leadId, title, due, Number(assignee) || meId), () => {
+            setTitle("");
+            setDue("");
+            setAssignee(String(meId));
+            notify("Follow-up added.", "success");
           });
         }}
       >
@@ -87,6 +98,7 @@ export default function Tasks({
             style={{ width: 150 }}
             aria-label="Who it is for"
           >
+            {meId > 0 && !people.some((person) => person.id === meId) && <option value={meId}>Me</option>}
             {people.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.id === meId ? "Me" : p.name}
@@ -94,8 +106,8 @@ export default function Tasks({
             ))}
           </select>
         )}
-        <button className="btn" disabled={busy || !title.trim()}>
-          Add
+        <button type="submit" className="btn" disabled={busy}>
+          {busy ? "Adding…" : "Add"}
         </button>
       </form>
 

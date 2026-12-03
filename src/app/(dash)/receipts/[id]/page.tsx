@@ -41,6 +41,15 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
           </Link>
         )}
         <ReceiptPdfButton receipt={receipt} settings={settings?.settings ?? null} />
+        {isAdminRole(me.role) && (
+          <DeleteDocument
+            kind="receipt"
+            id={receipt.id}
+            what={`receipt ${receipt.receipt_no}`}
+            redirectTo="/receipts"
+            label="Delete receipt"
+          />
+        )}
       </div>
 
       <ReceiptEditor receipt={receipt} defaults={settings?.settings ?? null} canEdit={canWrite} />
@@ -85,19 +94,6 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
             </div>
           </dl>
         </div>
-
-        {isAdminRole(me.role) && (
-          <div className="card">
-            <h2>Danger</h2>
-            <DeleteDocument
-              kind="receipt"
-              id={receipt.id}
-              what={receipt.receipt_no}
-              redirectTo="/receipts"
-              label="Delete this receipt"
-            />
-          </div>
-        )}
       </div>
     </>
   );

@@ -9,6 +9,7 @@ import Shell from "./shell";
 import MeetingAlerts from "./meeting-alerts";
 import PulseProvider from "./pulse";
 import NotificationBell from "./bell";
+import ToastProvider from "@/components/toast-provider";
 import { isAdminRole, isSuperRole, ROLE_LABEL } from "@/lib/types";
 
 export default async function DashLayout({ children }: { children: React.ReactNode }) {
@@ -17,6 +18,7 @@ export default async function DashLayout({ children }: { children: React.ReactNo
 
   return (
     <PulseProvider>
+    <ToastProvider>
     <Shell
       bell={<NotificationBell />}
       search={me.role !== "author" && me.role !== "md" ? <Palette isAdmin={isAdminRole(me.role)} /> : undefined}
@@ -58,6 +60,7 @@ export default async function DashLayout({ children }: { children: React.ReactNo
       {children}
       <MeetingAlerts />
     </Shell>
+    </ToastProvider>
     </PulseProvider>
   );
 }

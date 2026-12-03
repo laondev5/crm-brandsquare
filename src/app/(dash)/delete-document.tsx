@@ -1,15 +1,17 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useTransition } from "react";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { deleteOrganizationAction } from "@/app/actions/organizations";
+import { deleteQuoteAction } from "@/app/actions/quotes";
 import { deleteInvoiceAction } from "@/app/actions/invoices";
 import { deleteReceiptAction } from "@/app/actions/receipts";
 import { deleteCatalogueAction } from "@/app/actions/catalogue";
 import { deleteDealAction } from "@/app/actions/deals";
+import { useToast } from "@/components/toast-provider";
 
-type Kind = "organization" | "invoice" | "receipt" | "catalogue" | "deal";
+type Kind = "organization" | "quote" | "invoice" | "receipt" | "catalogue" | "deal";
 
 export default function DeleteDocument({
   kind,
@@ -25,40 +27,56 @@ export default function DeleteDocument({
   label?: string;
 }) {
   const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
+  const { notify, dismiss } = useToast();
   const [busy, start] = useTransition();
 
   function run() {
-    if (!window.confirm(`Delete ${what}? This cannot be undone.`)) return;
+    if (busy || !window.confirm(`Delete ${what}? This cannot be undone.`)) return;
     start(async () => {
-      setError(null);
-      const res =
-        kind === "organization"
-          ? await deleteOrganizationAction(id)
-          : kind === "invoice"
-            ? await deleteInvoiceAction(id)
-            : kind === "receipt"
-              ? await deleteReceiptAction(id)
-              : kind === "deal"
-                ? await deleteDealAction(id)
-                : await deleteCatalogueAction(id);
+      dismiss();
+      const fallback = `Could not confirm that ${what} was deleted. Refresh the list before trying again.`;
+      try {
+        const res =
+          kind === "organization"
+            ? await deleteOrganizationAction(id)
+            : kind === "quote"
+              ? await deleteQuoteAction(id)
+              : kind === "invoice"
+                ? await deleteInvoiceAction(id)
+                : kind === "receipt"
+                  ? await deleteReceiptAction(id)
+                  : kind === "deal"
+                    ? await deleteDealAction(id)
+                    : await deleteCatalogueAction(id);
 
-      if ("error" in res) setError(res.error);
-      else if (redirectTo) router.replace(redirectTo);
-      else router.refresh();
+        if (!res || typeof res !== "object") {
+          notify(fallback);
+        } else if ("error" in res) {
+          notify(typeof res.error === "string" && res.error ? res.error : fallback);
+        } else if (!("ok" in res) || res.ok !== true) {
+          notify(fallback);
+        } else {
+          notify(`${what} deleted.`, "success");
+          if (redirectTo) router.replace(redirectTo);
+          else router.refresh();
+        }
+      } catch (e) {
+        unstable_rethrow(e);
+        notify(fallback);
+      }
     });
   }
 
   return (
-    <>
-      <button type="button" className="btn danger" onClick={run} disabled={busy}>
-        <Trash2 className="size-3" /> {busy ? "Deleting…" : label}
-      </button>
-      {error && (
-        <div className="msg err" style={{ marginTop: 10, marginBottom: 0 }}>
-          {error}
-        </div>
-      )}
-    </>
+    <button
+      type="button"
+      className="btn danger"
+      onClick={run}
+      disabled={busy}
+      aria-label={`Delete ${what}`}
+      aria-busy={busy}
+    >
+      <Trash2 className="size-3" aria-hidden="true" /> {busy ? "Deleting…" : label}
+    </button>
   );
 }

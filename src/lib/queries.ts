@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { DEFAULT_PIPELINE } from "./types";
 import type {
   Activity,
@@ -458,8 +458,9 @@ export async function getLeadFull(id: number, ownerId?: number | null) {
       tasks: Task[];
       files: LeadFile[];
     }>(`/leads/${id}`, { owner: ownerId ?? undefined });
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
   }
 }
 
@@ -537,7 +538,7 @@ export async function listTeam() {
 /** Everyone a task can be handed to: the whole team, admins included. */
 export async function teamPeople() {
   const res = await api.get<{ users: DashUser[] }>("/users");
-  return res.users.filter((u) => u.status !== "disabled");
+  return res.users.filter((u) => u.status === "active");
 }
 
 export async function allSubadmins() {

@@ -4,6 +4,7 @@ import { requireMember } from "@/lib/auth";
 import { listInvoices } from "@/lib/queries";
 import { INVOICE_STATUSES, isAdminRole, money, type InvoiceStatus } from "@/lib/types";
 import TablePager, { PAGE_SIZE, pageHref, pageOf } from "@/components/table-pager";
+import DeleteDocument from "../delete-document";
 
 /**
  * Every proforma invoice, with what has been received against it.
@@ -109,6 +110,7 @@ export default async function InvoicesPage({
                     <th>By</th>
                     <th style={{ textAlign: "right" }}>Total</th>
                     <th>Status</th>
+                    {isAdminRole(me.role) && <th>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -137,6 +139,11 @@ export default async function InvoicesPage({
                       <td>
                         <span className={`pill s-${invoice.status}`}>{invoice.status_label}</span>
                       </td>
+                      {isAdminRole(me.role) && (
+                        <td className="tbl-keep">
+                          <DeleteDocument kind="invoice" id={invoice.id} what={`invoice ${invoice.invoice_no}`} />
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

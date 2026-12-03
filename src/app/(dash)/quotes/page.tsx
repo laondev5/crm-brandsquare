@@ -4,6 +4,7 @@ import { requireMember } from "@/lib/auth";
 import { listQuotes } from "@/lib/queries";
 import { isAdminRole, money, QUOTE_STATUSES, type QuoteStatus } from "@/lib/types";
 import TablePager, { PAGE_SIZE, pageHref, pageOf } from "@/components/table-pager";
+import DeleteDocument from "../delete-document";
 
 /**
  * Every quotation the business has written.
@@ -109,6 +110,7 @@ export default async function QuotesPage({
                     <th>By</th>
                     <th style={{ textAlign: "right" }}>Total</th>
                     <th>Status</th>
+                    {isAdminRole(me.role) && <th>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -137,6 +139,11 @@ export default async function QuotesPage({
                       <td>
                         <span className={`pill s-${quote.status}`}>{quote.status_label}</span>
                       </td>
+                      {isAdminRole(me.role) && (
+                        <td className="tbl-keep">
+                          <DeleteDocument kind="quote" id={quote.id} what={`quotation ${quote.ref}`} />
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

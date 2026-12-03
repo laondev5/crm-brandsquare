@@ -4,6 +4,7 @@ import { requireMember } from "@/lib/auth";
 import { listReceipts } from "@/lib/queries";
 import { isAdminRole, money } from "@/lib/types";
 import TablePager, { PAGE_SIZE, pageHref, pageOf } from "@/components/table-pager";
+import DeleteDocument from "../delete-document";
 
 /**
  * Every payment the business has confirmed.
@@ -96,6 +97,7 @@ export default async function ReceiptsPage({
                     <th>Method</th>
                     <th style={{ textAlign: "right" }}>Received</th>
                     <th>By</th>
+                    {isAdminRole(me.role) && <th>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -128,6 +130,11 @@ export default async function ReceiptsPage({
                         {money(receipt.amount_received, receipt.currency)}
                       </td>
                       <td className="tbl-keep">{receipt.created_by_name || "—"}</td>
+                      {isAdminRole(me.role) && (
+                        <td className="tbl-keep">
+                          <DeleteDocument kind="receipt" id={receipt.id} what={`receipt ${receipt.receipt_no}`} />
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

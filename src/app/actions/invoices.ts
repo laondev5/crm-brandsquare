@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { isAdminRole, INVOICE_STATUSES, readMoney, type Invoice, type InvoiceStatus, type Role } from "@/lib/types";
 import {
@@ -141,14 +142,28 @@ export async function invoiceFromQuoteAction(
 }
 
 export async function deleteInvoiceAction(id: number): Promise<{ ok: true } | Fail> {
-  const me = await requireUser();
-  if (!isAdminRole(me.role)) return { error: "Only an admin can delete an invoice." };
-
+  const fallback = "Could not confirm the invoice was deleted. Refresh the list before trying again.";
   try {
-    await deleteInvoice(me, id);
+    const me = await requireUser();
+    if (!isAdminRole(me.role)) return { error: "Only an admin can delete an invoice." };
+
+    const res = await deleteInvoice(me, id);
+    if (res?.ok !== true) return { error: fallback };
     revalidatePath("/invoices");
+    revalidatePath(`/invoices/${id}`);
+    revalidatePath("/quotes");
+    revalidatePath("/quotes/[id]", "page");
+    revalidatePath("/receipts");
+    revalidatePath("/receipts/[id]", "page");
+    revalidatePath("/organizations/[id]", "page");
+    revalidatePath("/leads/[id]", "page");
     return { ok: true };
   } catch (e) {
-    return fail(e, "Could not delete the invoice.");
+    unstable_rethrow(e);
+    if (e instanceof ApiError && e.code === "bsqf_doc_delete_storage") {
+      return { error: "Nothing was deleted. Ask a WordPress administrator to check that the document tables use InnoDB storage before trying again." };
+    }
+    if (e instanceof ApiError && e.status >= 400 && e.status < 500) return { error: e.message };
+    return { error: fallback };
   }
 }

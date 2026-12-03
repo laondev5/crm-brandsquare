@@ -49,6 +49,15 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           </Link>
         )}
         <InvoicePdfButton invoice={invoice} settings={settings?.settings ?? null} />
+        {isAdminRole(me.role) && (
+          <DeleteDocument
+            kind="invoice"
+            id={invoice.id}
+            what={`invoice ${invoice.invoice_no}`}
+            redirectTo="/invoices"
+            label="Delete invoice"
+          />
+        )}
       </div>
 
       <InvoiceEditor invoice={invoice} defaults={settings?.settings ?? null} canEdit={canWrite} />
@@ -98,19 +107,6 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             </div>
           )}
         </div>
-
-        {isAdminRole(me.role) && (
-          <div className="card">
-            <h2>Danger</h2>
-            <DeleteDocument
-              kind="invoice"
-              id={invoice.id}
-              what={invoice.invoice_no}
-              redirectTo="/invoices"
-              label="Delete this invoice"
-            />
-          </div>
-        )}
       </div>
     </>
   );

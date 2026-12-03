@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import {
   isAdminRole,
@@ -76,16 +77,17 @@ export async function saveOrganizationAction(
   _prev: OrganizationFormState,
   form: FormData
 ): Promise<OrganizationFormState> {
-  // Keep the auth redirect outside the catch: a redirect is thrown on purpose
-  // and must never be turned into a form message.
-  const me = await requireUser();
   try {
+    const me = await requireUser();
     return await saveOrganization(me, form);
   } catch (e) {
-    // Nothing here should be able to escape to the full-page error boundary —
-    // the person filling the form needs to see what stopped the save.
+    unstable_rethrow(e);
     console.error("[organizations] save failed", e);
-    return fail(e, "Something went wrong while saving the company. Nothing was saved; please try again.");
+    if (e instanceof ApiError && e.code === "bsqf_org_failed") {
+      return { error: "The company could not be saved. Ask an administrator to check the WordPress plugin database setup, then try again." };
+    }
+    if (e instanceof ApiError && e.status < 500) return { error: e.message };
+    return { error: "The CRM could not confirm the company was saved. Your details are still here. Check Companies before trying again to avoid creating a duplicate." };
   }
 }
 
@@ -100,7 +102,10 @@ async function saveOrganization(me: DashUser, form: FormData): Promise<Organizat
   }
 
   const input = readForm(form);
-  if (!input.name) return { error: "Give the organisation a name." };
+  if (!input.name) return { error: "Enter the company name." };
+  if (input.org_type === "other" && !input.org_type_other) {
+    return { error: "Enter the kind of partnership for this company." };
+  }
 
   // Files only come through on a new company; an existing one attaches them
   // from its own Files tab.
@@ -113,6 +118,9 @@ async function saveOrganization(me: DashUser, form: FormData): Promise<Organizat
   }
 
   const res = id > 0 ? await updateOrganization(me, id, input) : await createOrganization(me, input);
+  if (!res?.organization?.id) {
+    return { error: "The CRM could not confirm the company was saved. Check Companies before trying again to avoid a duplicate." };
+  }
 
   // The company exists now, so its files have somewhere to go. A file that
   // fails does not undo the record — it is named, and can be attached again.

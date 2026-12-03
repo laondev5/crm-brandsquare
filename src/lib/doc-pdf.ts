@@ -513,148 +513,366 @@ export interface Letterhead extends Brand {
   logo?: { dataUrl: string; width: number; height: number } | null;
 }
 
-export function quotePdf(quote: Quote, business: Letterhead, preparedBy = ""): Blob {
-  const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
-  const brand: Letterhead = { ...BUSINESS, ...business };
-  const author = preparedBy || quote.created_by_name;
-  const cur = quote.currency || "NGN";
-  const items = cleanMachineLines(quote.items);
+// The quotation uses Letter points; the other documents retain A4 millimetres.
+const Q = {
+  left: 41.75, width: 528, top: 52.3908, bottom: 728, leading: 10.5791,
+  ink: "#17212b", teal: "#1b3a4b", orange: "#f26a21", rule: "#d9e1ea",
+  label: "#f0f3f7", alternate: "#f4f7fa", meta: "#e9eef4",
+};
 
-  let y = letterhead(doc, brand, "QUOTATION");
+interface QuoteCell {
+  text: string;
+  width: number;
+  fill?: string;
+  bold?: boolean;
+  color?: string;
+  align?: Align;
+  repeat?: boolean;
+}
 
-  // ---- the date, and who it is for
-  const metaW = [62, CONTENT - 62];
-  cell(doc, "DATE", M, y, metaW[0], 8, { fill: BAND, stroke: LINE, bold: true, size: 8.4, color: NAVY, align: "center" });
-  cell(doc, "PREPARED FOR", M + metaW[0], y, metaW[1], 8, { fill: BAND, stroke: LINE, bold: true, size: 8.4, color: NAVY, align: "center" });
-  y += 8;
+/** A flow cursor shared by all quotation sections, including oversized rows. */
+class QuotationLayout {
+  readonly doc = new jsPDF({ unit: "pt", format: "letter", compress: true });
+  y = Q.top;
 
-  // One fact per cell, the way a form reads: name, company, email, phone are
-  // separate rows rather than three lines of prose crammed into one box.
-  const forRows = (
-    [
-      ["NAME", quote.customer_name || "—"],
-      ["COMPANY", quote.customer_company],
-      ["EMAIL", quote.customer_email],
-      ["PHONE", quote.customer_phone],
-    ] as [string, string][]
-  ).filter(([, value]) => !!value);
-
-  const labelW = 24;
-  const rowH = 8.5;
-  const blockH = Math.max(14, forRows.length * rowH);
-
-  cell(doc, longDate(quote.issued_on), M, y, metaW[0], blockH, { stroke: LINE, size: 9.4, middle: true });
-
-  let rowY = y;
-  for (const [label, value] of forRows) {
-    cell(doc, label, M + metaW[0], rowY, labelW, rowH, {
-      fill: SOFT, stroke: LINE, bold: true, size: 7.8, color: MUTED,
-    });
-    cell(doc, value, M + metaW[0] + labelW, rowY, metaW[1] - labelW, rowH, {
-      stroke: LINE, size: 9, bold: label === "NAME",
-    });
-    rowY += rowH;
+  page() {
+    this.doc.addPage();
+    this.y = Q.top;
   }
-  y += blockH + 10;
 
-  // ---- what it costs
-  // The table carries the machine and its price only. What it does is printed
-  // in its own section underneath.
-  y = newPage(doc, y, 24);
-  y = section(doc, `Model & pricing (${cur})`, M, y);
-  const priceW = [96, 50, 34];
-  const priceHeader = (top: number) => {
-    cell(doc, "ITEM", M, top, priceW[0], 8, { fill: NAVY, bold: true, size: 8.6, color: WHITE, align: "center" });
-    cell(doc, "NOTES", M + priceW[0], top, priceW[1], 8, { fill: NAVY, bold: true, size: 8.6, color: WHITE, align: "center" });
-    cell(doc, `PRICE (${cur})`, M + priceW[0] + priceW[1], top, priceW[2], 8, {
-      fill: NAVY, bold: true, size: 8.6, color: WHITE, align: "center",
-    });
-    return top + 8;
-  };
-  y = priceHeader(y);
+  ensure(height: number) {
+    if (this.y + height > Q.bottom && this.y > Q.top) this.page();
+  }
 
-  items.forEach((item, i) => {
-    const itemNote = item.note
-      ? `${item.qty !== 1 ? `Qty ${item.qty}\n` : ""}${item.note}`
-      : item.qty !== 1 ? `Qty ${item.qty}` : "";
-    y = continuationRow(doc, y, [
-      { text: item.description || "—", x: M, w: priceW[0], style: { stroke: LINE, size: 9 } },
-      { text: itemNote, x: M + priceW[0], w: priceW[1], style: { stroke: LINE, size: 8.8, color: MUTED } },
-      { x: M + priceW[0] + priceW[1], w: priceW[2], style: { stroke: LINE, fill: i % 2 ? SOFT : WHITE } },
-    ], {
-      height: (n) => Math.max(10, n * 4.4 + 5.6),
-      header: priceHeader,
-      first: (top, h, multiline) => money(doc, item.line_total, cur, RIGHT - 2.4,
-        top + (multiline ? 2.6 + 9 * 0.3528 : h / 2 + 1.2), { bold: true, size: 9.5, color: ORANGE }),
+  wrap(text: string, width = Q.width, size = 8, bold = false): string[] {
+    font(this.doc, bold ? "bold" : "normal", size, Q.ink);
+    // Match jsPDF's unkerned output with 1% tolerance for rounded font widths.
+    return this.doc.splitTextToSize(text.replace(/\r\n?/g, "\n"), width * 0.99, {
+      widths: this.doc.getFont().metadata.Unicode.widths, kerning: {},
+    }) as string[];
+  }
+
+  heading(text: string, color = NAVY, size = 10, following = 21) {
+    const lines = this.wrap(text, Q.width, size, true);
+    const leading = size * 1.32;
+    const gap = size === 8 ? 3.02 : 4.7;
+    this.ensure(lines.length * leading + gap + following);
+    font(this.doc, "bold", size, color);
+    lines.forEach((line, i) => {
+      this.ensure(leading + (i === lines.length - 1 ? gap + following : 0));
+      this.doc.text(line, Q.left, this.y + size * 0.9053);
+      this.y += leading;
     });
+    this.y += gap;
+  }
+
+  row(cells: QuoteCell[], header?: () => void, minHeight = 20.3291, size = 8, keepTogether = true) {
+    const wrapped = cells.map((c) => this.wrap(c.text, c.width - 10.5, size, c.bold));
+    const total = Math.max(1, ...wrapped.map((lines) => lines.length));
+    const height = (n: number) => minHeight + (n - 1) * Q.leading;
+    // Split oversized rows, but keep ordinary rows with their first heading.
+    const freshRoom = Q.bottom - Q.top - (header ? 21.75 : 0);
+    if (keepTogether && height(total) <= freshRoom && this.y + height(total) > Q.bottom && this.y > Q.top) {
+      this.page();
+      header?.();
+    }
+    let offset = 0;
+    while (offset < total) {
+      if (this.y + minHeight > Q.bottom) {
+        this.page();
+        header?.();
+      }
+      const count = Math.min(total - offset, Math.max(1,
+        1 + Math.floor((Q.bottom - this.y - minHeight) / Q.leading)));
+      const h = height(count);
+      let x = Q.left;
+      cells.forEach((c, i) => {
+        const lines = c.repeat ? wrapped[i] : wrapped[i].slice(offset, offset + count);
+        this.doc.setFillColor(c.fill || WHITE);
+        this.doc.setDrawColor(Q.rule);
+        this.doc.setLineWidth(0.75);
+        this.doc.rect(x, this.y, c.width, h, "FD");
+        font(this.doc, c.bold ? "bold" : "normal", size, c.color || Q.ink);
+        const baseline = this.y + (h - (lines.length - 1) * Q.leading) / 2 + size * 0.326;
+        const align = c.align || "left";
+        const px = align === "center" ? x + c.width / 2 : align === "right" ? x + c.width - 5.25 : x + 5.25;
+        lines.forEach((line, n) => this.doc.text(line, px, baseline + n * Q.leading, { align }));
+        x += c.width;
+      });
+      this.y += h;
+      offset += count;
+    }
+  }
+
+  text(text: string, opts: { bold?: boolean; size?: number; color?: string; bullet?: boolean; indent?: number; gap?: number; link?: string } = {}) {
+    const { bold = false, size = 8, color = Q.ink, bullet = false, indent = 0, gap = 1.25, link } = opts;
+    const x = Q.left + indent + (bullet ? 6 : 0);
+    const lines = this.wrap(text, Q.width - (x - Q.left), size, bold);
+    lines.forEach((line, i) => {
+      this.ensure(Q.leading);
+      font(this.doc, bold ? "bold" : "normal", size, color);
+      const baseline = this.y + size * 0.9053;
+      if (bullet && i === 0) this.doc.text("•", x - 6, baseline);
+      this.doc.text(line, x, baseline);
+      if (link) {
+        const w = this.doc.getTextWidth(line);
+        this.doc.setDrawColor(color);
+        this.doc.setLineWidth(0.45);
+        this.doc.line(x, baseline + 0.9, x + w, baseline + 0.9);
+        this.doc.link(x, this.y, w, Q.leading, { url: link });
+      }
+      this.y += Q.leading;
+    });
+    this.y += gap;
+  }
+
+  /** Plain text remains plain text. Only explicit headings are styled. */
+  narrative(text: string, defaultHeading = "") {
+    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+    const first = lines.find((line) => line.trim());
+    if (!first) return;
+    if (defaultHeading && !quoteHeading(first)) this.heading(defaultHeading, Q.teal, 10, 22);
+    let addOn = false;
+    let included = false;
+    let lastWasLink = false;
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) { this.y += 4; continue; }
+      lastWasLink = false;
+      const heading = quoteHeading(line);
+      if (heading) {
+        addOn = /^add[ -]on\b/i.test(heading);
+        included = /^what is included\b/i.test(heading);
+        this.heading(heading, Q.teal, included ? 8 : 10, 22);
+      } else if (/^(?:Full Machine Breakdown|Product Video)\s*:/i.test(line)) {
+        if (/^Full Machine Breakdown/i.test(line)) this.y += 13.5;
+        this.ensure(32);
+        this.text(line, { bold: true, size: 8.5, color: NAVY, gap: 5.613 });
+      } else if (/^\*\*.+\*\*$/.test(line) || /^[^:]+:$/.test(line)) {
+        this.ensure(24);
+        this.text(line.replace(/^\*\*|\*\*$/g, ""), { bold: true, gap: 2 });
+      } else if (/^https?:\/\/\S+$/i.test(line)) {
+        this.text(line, { size: 7, color: "#0000ff", link: line, gap: 3.727 });
+        lastWasLink = true;
+      } else {
+        const bullet = /^[•*-]\s+/.test(line);
+        this.text(bullet ? line.replace(/^[•*-]\s+/, "") : line, {
+          bullet, indent: bullet && addOn ? 9.75 : 0, gap: bullet || included ? 1.25 : 3,
+        });
+      }
+    }
+    this.y += lastWasLink ? 26.27 : 8;
+  }
+
+  notes(text: string) {
+    const source = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    const first = source[0] || "";
+    // Ordinary sentences remain note items, not orange headings.
+    const hasHeading = /^(?:#{1,6}\s|\*\*.+\*\*$)/.test(first) ||
+      (/[A-Z]/.test(first) && first === first.toUpperCase() && !/^[•*-]\s/.test(first));
+    const rows: { text: string; heading: boolean; bullet: boolean; height: number }[] = [];
+    source.forEach((raw, i) => {
+      const heading = i === 0 && hasHeading;
+      const value = heading ? raw.replace(/^#{1,6}\s+|^\*\*|\*\*$/g, "") : raw.replace(/^[•*-]\s+/, "");
+      const lines = this.wrap(value, Q.width - 16.5 - (heading ? 0 : 6), heading ? 10 : 8, heading);
+      lines.forEach((line, n) => rows.push({
+        text: line, heading, bullet: !heading && n === 0,
+        height: (heading ? 13.2 : Q.leading) + (n === lines.length - 1 ? 3 : 0),
+      }));
+    });
+    if (!rows.length) return;
+    const verticalPadding = 14.15; // 8.25pt above, 5.9pt below the last line.
+    const fullHeight = rows.reduce((h, row) => h + row.height, verticalPadding);
+    this.ensure(Math.min(fullHeight + 17.9, Q.bottom - Q.top));
+    let offset = 0;
+    while (offset < rows.length) {
+      this.heading(offset ? "IMPORTANT NOTES (CONTINUED)" : "IMPORTANT NOTES", NAVY, 10, 48);
+      const top = this.y;
+      const room = Q.bottom - top - verticalPadding;
+      let height = 0;
+      let count = 0;
+      while (offset + count < rows.length && height + rows[offset + count].height <= room) {
+        height += rows[offset + count].height;
+        count++;
+      }
+      this.doc.setFillColor(CREAM);
+      this.doc.setDrawColor("#ffb000");
+      this.doc.setLineWidth(1);
+      this.doc.rect(Q.left, top, Q.width, height + verticalPadding, "FD");
+      this.y += 8.25;
+      rows.slice(offset, offset + count).forEach((row) => {
+        const size = row.heading ? 10 : 8;
+        font(this.doc, row.heading ? "bold" : "normal", size, row.heading ? Q.orange : Q.ink);
+        const baseline = this.y + size * 0.9053;
+        if (row.bullet) this.doc.text("•", Q.left + 8.25, baseline);
+        this.doc.text(row.text, Q.left + 8.25 + (row.heading ? 0 : 6), baseline);
+        this.y += row.height;
+      });
+      this.y += 5.9;
+      offset += count;
+      if (offset < rows.length) this.page();
+    }
+    this.y += 10;
+  }
+}
+
+function quoteHeading(line: string): string | null {
+  const value = line.trim();
+  const plain = value.replace(/^#{1,6}\s+|^\*\*|\*\*$/g, "");
+  if (/^#{1,6}\s/.test(value) || /^(?:ADD[ -]ON\s*:|KEY SPECIFICATIONS\b|WHAT IS INCLUDED\s*:?$)/i.test(plain)) return plain;
+  return null;
+}
+
+export function quotePdf(quote: Quote, business: Letterhead, preparedBy = ""): Blob {
+  const layout = new QuotationLayout();
+  const { doc } = layout;
+  const brand: Letterhead = { ...BUSINESS, ...business };
+  const cur = quote.currency || "NGN";
+  // Do not shorten model names or discard hand-edited multiline descriptions.
+  const items = quote.items;
+  const right = Q.left + Q.width;
+  doc.setProperties({ title: `Quotation ${quote.ref}`, author: preparedBy || quote.created_by_name || brand.name });
+
+  doc.setFillColor(NAVY);
+  doc.rect(Q.left, 49.0963, Q.width, 88.5, "F");
+  const panel = { x: 50.75, y: 57.3463, w: 90.75, h: 60.75 };
+  doc.setFillColor(WHITE);
+  doc.rect(panel.x, panel.y, panel.w, panel.h, "F");
+  if (brand.logo) {
+    const scale = Math.min(panel.w / brand.logo.width, panel.h / brand.logo.height);
+    const w = brand.logo.width * scale;
+    const h = brand.logo.height * scale;
+    doc.addImage(brand.logo.dataUrl, "PNG", panel.x + (panel.w - w) / 2, panel.y + (panel.h - h) / 2, w, h);
+  } else {
+    font(doc, "bold", 11, NAVY);
+    doc.text(brand.name, panel.x + panel.w / 2, panel.y + panel.h / 2 + 4, { align: "center", maxWidth: panel.w - 10 });
+  }
+  font(doc, "bold", 16, WHITE);
+  doc.text("QUOTATION", right - 7.5, 70.8541, { align: "right" });
+  font(doc, "normal", 6, "#eeece1");
+  doc.text(brand.tagline || "", right - 7.5, 82.63, { align: "right", maxWidth: 340 });
+  const contacts: { text: string; color: string; url?: string }[] = [
+    ...(brand.website ? [{ text: "Website: ", color: "#ffb000" }, {
+      text: brand.website, color: "#eeece1", url: /^https?:\/\//i.test(brand.website) ? brand.website : `https://${brand.website}`,
+    }] : []),
+    ...(brand.email ? [{ text: `${brand.website ? " | " : ""}Email: `, color: "#ffb000" }, {
+      text: brand.email, color: "#eeece1", url: `mailto:${brand.email}`,
+    }] : []),
+  ];
+  // Keep even custom contact settings inside the banner's right-hand area.
+  const contactWidth = contacts.reduce((w, part) => w + doc.getTextWidth(part.text), 0);
+  const contactSize = contactWidth > 390 ? 6 * 390 / contactWidth : 6;
+  font(doc, "normal", contactSize);
+  let contactX = right - 7.5 - contacts.reduce((w, part) => w + doc.getTextWidth(part.text), 0);
+  contacts.forEach((part) => {
+    doc.setTextColor(part.color);
+    doc.text(part.text, contactX, 118.5);
+    const width = doc.getTextWidth(part.text);
+    if (part.url) {
+      doc.link(contactX, 112.5, width, 7, { url: part.url });
+      if (!part.url.startsWith("mailto:")) {
+        doc.setDrawColor(part.color);
+        doc.setLineWidth(0.45);
+        doc.line(contactX, 119.4, contactX + width, 119.4);
+      }
+    }
+    contactX += width;
   });
 
-  // Totals: the same table, with the label column merged.
-  const totalRows: [string, number][] = [];
-  if (quote.tax_percent > 0) {
-    totalRows.push(["Subtotal", quote.subtotal]);
-    totalRows.push([`VAT ${quote.tax_percent}%`, quote.tax_amount]);
-  }
-  totalRows.push(["TOTAL", quote.total]);
+  layout.y = 150.4589;
+  const metaHeader = () => layout.row(["DATE", "PREPARED FOR"].map((text) => ({
+    text, width: Q.width / 2, fill: Q.meta, bold: true, color: NAVY, align: "center",
+  })), undefined, 19.5, 7.5);
+  metaHeader();
+  layout.row([
+    { text: [longDate(quote.issued_on), quote.valid_until ? `Valid until: ${longDate(quote.valid_until)}` : ""].filter(Boolean).join("\n"), width: Q.width / 2 },
+    { text: [quote.customer_name, quote.customer_company, quote.customer_email, quote.customer_phone].filter(Boolean).join("\n"), width: Q.width / 2 },
+  ], metaHeader, 21.75, 8, false);
+  layout.y += 10.15;
 
-  for (const [label, value] of totalRows) {
-    const strong = label === "TOTAL";
-    y = newPage(doc, y, 10);
-    cell(doc, "", M, y, priceW[0] + priceW[1], 10, { stroke: LINE, fill: strong ? SOFT : WHITE });
-    font(doc, "bold", 9.4, strong ? NAVY : MUTED);
-    doc.text(label, RIGHT - priceW[2] - 3, y + 6.4, { align: "right" });
-    cell(doc, "", M + priceW[0] + priceW[1], y, priceW[2], 10, { stroke: LINE, fill: strong ? SOFT : WHITE });
-    money(doc, value, cur, RIGHT - 2.4, y + 6.4, {
-      bold: true,
-      size: strong ? 11 : 9.4,
-      color: strong ? ORANGE : INK,
+  // Preserve legacy machine descriptions separately from headed narrative sections.
+  const detailText = (quote.details || "").replace(/\r\n?/g, "\n");
+  const detailLines = detailText.split("\n");
+  const headingAt = detailLines.findIndex((line) => quoteHeading(line));
+  const preamble = (headingAt < 0 ? detailText : detailLines.slice(0, headingAt).join("\n")).trim();
+  const narrative = headingAt < 0 ? "" : detailLines.slice(headingAt).join("\n");
+  const described = items.filter((item) => item.machine_description?.trim() || item.suitable_for?.trim());
+  const machines: DetailLine[] = described.length ? described : items.length ? [items[0]] : [];
+  if (!machines.length && (preamble || quote.suitable_for)) machines.push({ description: "" });
+  let usedPreamble = false;
+  if (machines.length) {
+    layout.heading("MACHINE DETAILS", NAVY, 10, 41);
+    machines.forEach((item, i) => {
+      if (i) layout.y += 6;
+      let description = item.machine_description || "";
+      if (i === 0 && preamble && !description.trim()) { description = preamble; usedPreamble = true; }
+      else if (i === 0 && preamble === description.trim()) usedPreamble = true;
+      const suitable = [item.suitable_for || "", ...(i === 0 && quote.suitable_for?.trim() !== item.suitable_for?.trim() ? [quote.suitable_for] : [])].filter(Boolean).join("\n");
+      const fields = [["MACHINE NAME", item.description], ["DESCRIPTION", description], ["SUITABLE FOR", suitable]];
+      fields.forEach(([label, value]) => {
+        if (!value) return;
+        layout.row([
+          { text: label, width: Q.width / 2, fill: Q.label, bold: true, color: NAVY, repeat: true },
+          { text: value, width: Q.width / 2 },
+        ], undefined, 20.3291, 8, label !== "MACHINE NAME");
+      });
     });
-    y += 10;
-  }
-  y += 10;
-
-  // ---- the words about each machine
-  // Older quotations carry their description on the document rather than on
-  // the lines. Show those once, as a single block, so the section is not lost.
-  const detailLines: DetailLine[] = items.some((item) => item.machine_description || item.suitable_for)
-    ? items
-    : quote.details || quote.suitable_for || quote.specs
-      ? [{
-          description: items[0]?.description || "Machine",
-          machine_description: [quote.details, quote.specs].filter(Boolean).join("\n"),
-          suitable_for: quote.suitable_for,
-        }]
-      : items;
-  y = machineDetails(doc, y, detailLines);
-
-  // ---- important notes
-  const notes = (quote.notes || DEFAULT_QUOTE_NOTES).split("\n").map((s) => s.trim()).filter(Boolean);
-  let notesHeading = "IMPORTANT NOTES";
-  let noteItems = notes;
-  if (notes.length > 1 && notes[0].length <= 78 && !notes[0].startsWith("•")) {
-    notesHeading = notes[0];
-    noteItems = notes.slice(1);
+    layout.y += 10.15;
   }
 
-  // Keep the unchanged notes box and its heading together after long rows.
-  const noteLineH = 8.8 * 0.3528 * 1.34;
-  font(doc, "bold", 9.2, ORANGE);
-  const noteHeadingH = doc.splitTextToSize(notesHeading, CONTENT - 8).length * noteLineH;
-  font(doc, "normal", 8.8, INK);
-  const noteBodyH = noteItems.reduce((h, text) => h + doc.splitTextToSize(text, CONTENT - 12.6).length * noteLineH + 1.2, 0);
-  y = newPage(doc, y, 6 + 8 + noteHeadingH + 2.4 + noteBodyH);
-  y = section(doc, "Important notes", M, y);
-  y = creamBox(doc, notesHeading, noteItems, M, y, CONTENT);
-  y += 10;
-
-  // ---- next step
-  if (quote.next_step || DEFAULT_QUOTE_NEXT) {
-    y = newPage(doc, y, 24);
-    y = section(doc, "Next step", M, y);
-    paragraph(doc, quote.next_step || DEFAULT_QUOTE_NEXT, M, y + 2, CONTENT, 9.4);
+  layout.heading(`MODEL & PRICING (${cur})`, NAVY, 10, 43);
+  const widths = [Q.width * 0.4, Q.width * 0.25, Q.width * 0.35];
+  const priceHeader = () => layout.row(["ITEM", "NOTES", `PRICE (${cur})`].map((text, i) => ({
+    text, width: widths[i], fill: NAVY, bold: true, color: WHITE, align: "center",
+  })), undefined, 21.75);
+  priceHeader();
+  items.forEach((item, i) => {
+    const fill = i % 2 ? Q.alternate : WHITE;
+    layout.row([
+      { text: item.description || "—", width: widths[0], fill },
+      { text: [item.qty !== 1 ? `Qty ${item.qty}` : "", item.note].filter(Boolean).join("\n"), width: widths[1], fill, align: "center" },
+      { text: `${currencyPrefix(cur)}${amountText(item.line_total)}`, width: widths[2], fill, bold: true, color: Q.orange, align: "center" },
+    ], priceHeader, 20.3291, 8, i !== 0);
+  });
+  // The approved quotation template lists model prices without a summed total.
+  if (quote.tax_percent > 0) {
+    layout.y += 4;
+    layout.text(`VAT: ${amountText(quote.tax_percent)}% applies to the prices above.`);
   }
+  layout.y += 10.15;
+  if (preamble && !usedPreamble) layout.narrative(preamble, "ADDITIONAL DETAILS");
+  layout.narrative(narrative);
+  layout.narrative(quote.specs || "", "KEY SPECIFICATIONS");
+  const defaultNotes = quote.valid_until
+    ? DEFAULT_QUOTE_NOTES.replace("Quotation validity: 7 days from the date of this quotation.", `Quotation valid until: ${longDate(quote.valid_until)}.`)
+    : DEFAULT_QUOTE_NOTES;
+  layout.notes(quote.notes || defaultNotes);
+  layout.heading("NEXT STEP", NAVY, 10, 22);
+  layout.narrative(quote.next_step || DEFAULT_QUOTE_NEXT);
 
-  footers(doc, brand, "Thank you for your interest.");
+  const website = (brand.website || "").replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
+  const team = brand.name.toLowerCase() === "brandsquare" ? "BrandSquare" : brand.name;
+  const footer = [
+    { text: "Thank you for your interest.  |  ", color: "#5b6673", bold: false },
+    { text: `${team} Team`, color: NAVY, bold: true },
+    { text: website ? `  |  ${website}` : "", color: Q.orange, bold: false },
+  ];
+  const pages = doc.getNumberOfPages();
+  for (let page = 1; page <= pages; page++) {
+    doc.setPage(page);
+    const measure = (size: number) => footer.reduce((w, part) => {
+      font(doc, part.bold ? "bold" : "normal", size, part.color);
+      return w + doc.getTextWidth(part.text);
+    }, 0);
+    const size = Math.min(6, 6 * Q.width / Math.max(1, measure(6)));
+    let x = (612 - measure(size)) / 2;
+    footer.forEach((part) => {
+      font(doc, part.bold ? "bold" : "normal", size, part.color);
+      doc.text(part.text, x, 754.56);
+      x += doc.getTextWidth(part.text);
+    });
+  }
+  doc.setPage(pages);
   return doc.output("blob");
 }
 
@@ -1024,6 +1242,22 @@ export function receiptPdf(
   ];
 
   const statusHeading = `PAYMENT STATUS: ${hasTotal ? `${amountText(share)}% RECEIVED | ${amountText(balanceShare)}% BALANCE OUTSTANDING` : "RECEIVED"}`;
+  // Reserve the sign-off with the notes to avoid an isolated seal on the next page.
+  const seal = 34;
+  const signatory = "Mr Godwin";
+  const title = "Managing Director";
+  const leftWidth = CONTENT - seal - 12;
+  font(doc, "bold", 8.8, INK);
+  const nameLines = doc.splitTextToSize(`Name: ${signatory}`, leftWidth) as string[];
+  font(doc, "normal", 8.8, INK);
+  const positionLines = doc.splitTextToSize(`Position: ${title}`, leftWidth) as string[];
+  const groupHeight = 3.2 + 3.2 + (nameLines.length + positionLines.length) * 4.6;
+  const bodyHeight = Math.max(seal, groupHeight);
+  const paymentLine = `Payment of ${currencyPrefix(cur)}${amountText(rec.amount_received, 2)} received.`;
+  font(doc, "normal", 8.2, MUTED);
+  const paymentLines = doc.splitTextToSize(paymentLine, leftWidth) as string[];
+  const rowHeight = bodyHeight + 3 + paymentLines.length * 3.8;
+
   // Reserve the existing cream box's actual height after a continued order,
   // including its section heading (same metrics as creamBox below).
   const noteLineH = 8.2 * 0.3528 * 1.28;
@@ -1031,7 +1265,9 @@ export function receiptPdf(
   const noteHeadingH = doc.splitTextToSize(statusHeading, CONTENT - 6).length * noteLineH;
   font(doc, "normal", 8.2, INK);
   const noteBodyH = noteItems.reduce((h, text) => h + doc.splitTextToSize(text, CONTENT - 10.6).length * noteLineH + 0.9, 0);
-  y = newPage(doc, y, 4.5 + 6 + noteHeadingH + 2.4 + noteBodyH);
+  const notesHeight = 4.5 + 6 + noteHeadingH + 2.4 + noteBodyH;
+  const signedNotesHeight = notesHeight + 5 + rowHeight;
+  y = newPage(doc, y, signedNotesHeight <= BOTTOM - 24 ? signedNotesHeight : notesHeight);
   y = section(doc, "Important notes & terms", M, y, { gap: 4.5 });
   y = creamBox(
     doc,
@@ -1044,29 +1280,28 @@ export function receiptPdf(
   );
   y += 5;
 
-  // ---- signed off
-  // The company seal sits beside the signature with the date underneath, the
-  // way it appears on the approved receipt. The person signing is the MD.
-  y = newPage(doc, y, 40);
-  const signatory = "Mr Godwin";
-  const title = "Managing Director";
+  // Centre the name beside the seal; align the acknowledgement and date baselines.
+  y = newPage(doc, y, rowHeight);
+  let signY = y + (bodyHeight - groupHeight) / 2 + 3.2;
   font(doc, "bold", 9, INK);
-  doc.text("Signed:", M, y + 2);
+  doc.text("Signed:", M, signY);
+  signY += 6.4;
   font(doc, "bold", 8.8, INK);
-  doc.text(`Name: ${signatory}`, M, y + 8.4);
+  nameLines.forEach((line) => { doc.text(line, M, signY); signY += 4.6; });
   font(doc, "normal", 8.8, INK);
-  doc.text(`Position: ${title}`, M, y + 13);
-
-  const paymentLine = `Payment of ${currencyPrefix(cur)}${amountText(rec.amount_received, 2)} received.`;
-  font(doc, "normal", 8.2, MUTED);
-  doc.text(paymentLine, M, y + 18);
+  positionLines.forEach((line) => { doc.text(line, M, signY); signY += 4.6; });
 
   if (stamp) {
-    const seal = 34;
-    doc.addImage(stamp.dataUrl, "PNG", RIGHT - seal, y - 4, seal, seal);
+    const scale = Math.min(seal / stamp.width, seal / stamp.height);
+    const w = stamp.width * scale;
+    const h = stamp.height * scale;
+    doc.addImage(stamp.dataUrl, "PNG", RIGHT - seal + (seal - w) / 2, y + (bodyHeight - h) / 2, w, h);
   }
+  const bottomBaseline = y + rowHeight - 1;
+  font(doc, "normal", 8.2, MUTED);
+  paymentLines.forEach((line, i) => doc.text(line, M, bottomBaseline - (paymentLines.length - 1 - i) * 3.8));
   font(doc, "bold", 8.8, INK);
-  doc.text(`Date: ${dashedDate(rec.receipt_date)}`, RIGHT, y + 33, { align: "right" });
+  doc.text(`Date: ${dashedDate(rec.receipt_date)}`, RIGHT, bottomBaseline, { align: "right" });
 
   footers(doc, brand, "Thank you for your business. This is an official payment receipt.");
   return doc.output("blob");
