@@ -3,8 +3,31 @@
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter, unstable_rethrow } from "next/navigation";
 import { saveOrganizationAction } from "@/app/actions/organizations";
+import { sendOrgFiles, type PendingOrgFile } from "@/lib/org-files-client";
 import { useToast } from "@/components/toast-provider";
-import { ORG_STATUSES, ORG_TYPES, type DashUser, type Organization, type OrgType } from "@/lib/types";
+import { ORG_STATUSES, ORG_TYPES, type DashUser, type Organization, type OrgFileCategory, type OrgType } from "@/lib/types";
+
+/** The create form files, filed under the three profiles a company is built on. */
+const FILE_GROUPS: { name: string; category: OrgFileCategory; label: string; note: string }[] = [
+  {
+    name: "files_profile",
+    category: "profile",
+    label: "Company profile",
+    note: "Logo, letterhead, brochure. A PNG or SVG logo is the one that goes on your documents.",
+  },
+  {
+    name: "files_contact",
+    category: "contact",
+    label: "Contact person profile",
+    note: "The signature, ID or business card of the person who signs.",
+  },
+  {
+    name: "files_verification",
+    category: "verification",
+    label: "Verification documents",
+    note: "Registration, KYC, tax identification — what you check before a deal is signed.",
+  },
+];
 
 export default function OrganizationForm({
   organization = null,
@@ -17,6 +40,7 @@ export default function OrganizationForm({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [attaching, setAttaching] = useState(false);
   const { notify, dismiss } = useToast();
   const [kind, setKind] = useState<OrgType>(organization?.org_type ?? "partner");
 
@@ -24,11 +48,20 @@ export default function OrganizationForm({
     event.preventDefault();
     if (pending) return;
     const form = new FormData(event.currentTarget);
-    const bytes = form.getAll("files").reduce((total, file) => total + (file instanceof File ? file.size : 0), 0);
-    if (bytes > 20 * 1024 * 1024) {
-      notify("The selected files exceed 20 MB. Choose smaller files; your company details have been kept.");
-      return;
+
+    // The files are held back and sent once the company exists, so the record
+    // itself crosses the wire as text. Anything left in the FormData would ride
+    // the request body up to the host's 4.5 MB ceiling.
+    const queued: PendingOrgFile[] = [];
+    if (!organization) {
+      for (const group of FILE_GROUPS) {
+        for (const file of form.getAll(group.name)) {
+          if (file instanceof File && file.size > 0) queued.push({ category: group.category, file });
+        }
+        form.delete(group.name);
+      }
     }
+
     dismiss();
     startTransition(async () => {
       try {
@@ -41,11 +74,22 @@ export default function OrganizationForm({
           notify("The CRM could not confirm the save. Your details are still here. Check Companies before trying again.");
           return;
         }
-        notify(result.warning || (organization ? "Company updated." : "Company created."), result.warning ? "warning" : "success");
-        if (!organization) router.replace(`/organizations/${result.organization.id}`);
+
+        const id = result.organization.id;
+        setAttaching(true);
+        const problems = organization ? [] : await sendOrgFiles(id, queued);
+        setAttaching(false);
+
+        const saved = organization ? "Company updated." : "Company created.";
+        notify(
+          problems.length ? `${saved} These did not attach: ${problems.join(" ")} Add them from the company page.` : saved,
+          problems.length ? "warning" : "success"
+        );
+        if (!organization) router.replace(`/organizations/${id}`);
         else router.refresh();
       } catch (error) {
         unstable_rethrow(error);
+        setAttaching(false);
         notify("The connection was interrupted. Your details are still here. Check Companies before trying again to avoid a duplicate.");
       }
     });
@@ -162,19 +206,33 @@ export default function OrganizationForm({
       </label>
 
       {!organization && (
-        <label className="f" style={{ marginTop: 8 }}>
-          <span>Files</span>
-          <input type="file" name="files" multiple />
-          <small style={{ color: "var(--muted)", fontSize: 11.5 }}>
-            Optional: agreements, KYC documents, anything that belongs to the company. Up to 20 MB in all;
-            more can be added from the company page afterwards.
-          </small>
-        </label>
+        <>
+          <h2 style={{ marginTop: 18 }}>Files</h2>
+          <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "0 0 10px", lineHeight: 1.5 }}>
+            Optional, and they go up as soon as the company is created. You can add more, or preview what is
+            already here, from the Files tab on the company page.
+          </p>
+          <div className="qt-grid">
+            {FILE_GROUPS.map((group) => (
+              <label className="f" key={group.name}>
+                <span>{group.label}</span>
+                <input type="file" name={group.name} multiple />
+                <small style={{ color: "var(--muted)", fontSize: 11.5 }}>{group.note}</small>
+              </label>
+            ))}
+          </div>
+        </>
       )}
 
       <div className="row" style={{ gap: 10, marginTop: 8 }}>
         <button className="btn" disabled={pending}>
-          {pending ? "Saving…" : organization ? "Save changes" : "Create company"}
+          {attaching
+            ? "Uploading files…"
+            : pending
+              ? "Saving…"
+              : organization
+                ? "Save changes"
+                : "Create company"}
         </button>
         {organization && (
           <small style={{ color: "var(--muted)" }}>

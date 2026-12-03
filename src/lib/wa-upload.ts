@@ -73,3 +73,29 @@ export function mailAttachmentUrl(attachmentId: number, actor: DashUser): string
   const ticket = purposePass("mail-file", actor, { r: attachmentId });
   return `${BASE}/mail/attachments/${attachmentId}/download?ticket=${encodeURIComponent(ticket)}`;
 }
+
+/**
+ * Company files — the logo, the contact's ID, the certificate of incorporation.
+ *
+ * They go browser to WordPress for the same reason the WhatsApp videos do: the
+ * host refuses a request body over 4.5 MB, and a company's paperwork arrives as
+ * a handful of PDFs that together clear that easily. Routing them through the
+ * dashboard's server action is what made "Create company" die mid-submit.
+ */
+export function orgFilePass(orgId: number, actor: DashUser): UploadPass {
+  return {
+    url: `${BASE}/organizations/${orgId}/files-direct`,
+    ticket: purposePass("org-file", actor, { r: orgId }),
+  };
+}
+
+/**
+ * A link that shows one file, good for a few minutes.
+ *
+ * The plugin serves these inline for anything the browser can display, which is
+ * how a verification document opens on the company page instead of downloading.
+ */
+export function orgFilePreviewUrl(fileId: number, actor: DashUser): string {
+  const ticket = purposePass("file-view", actor, { r: fileId });
+  return `${BASE}/files/${fileId}/preview?ticket=${encodeURIComponent(ticket)}`;
+}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireMember } from "@/lib/auth";
 import { getDocSettings, listCatalogue } from "@/lib/queries";
-import { isAdminRole } from "@/lib/types";
+import { hasPermission, isAdminRole } from "@/lib/types";
 import CataloguePicker from "./picker";
 
 /**
@@ -24,6 +24,8 @@ export default async function CataloguePage({
     listCatalogue({ q: sp.q, category: sp.category, active }).catch(() => null),
     getDocSettings().catch(() => null),
   ]);
+  // Listing a machine is part of selling; changing what is already listed is not.
+  const mayAdd = isAdminRole(me.role) || (me.role === "subadmin" && hasPermission(me, "add_leads"));
   const canWrite = isAdminRole(me.role);
 
   const tab = (key: string, label: string) => {
@@ -44,7 +46,7 @@ export default async function CataloguePage({
       <div className="head">
         <h1>Catalogue</h1>
         <div className="spacer" />
-        {canWrite && (
+        {mayAdd && (
           <Link href="/catalogue/new" className="btn">
             + Add a machine
           </Link>

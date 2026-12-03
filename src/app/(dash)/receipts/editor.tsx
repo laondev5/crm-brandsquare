@@ -16,6 +16,10 @@ interface Line {
   description: string;
   machine_description: string;
   suitable_for: string;
+  included: string;
+  specs: string;
+  breakdown_url: string;
+  product_video_url: string;
   qty: string;
   line_total: string;
   /** Set on lines copied from the catalogue, so a currency change can re-price
@@ -28,6 +32,10 @@ const blank = (): Line => ({
   description: "",
   machine_description: "",
   suitable_for: "",
+  included: "",
+  specs: "",
+  breakdown_url: "",
+  product_video_url: "",
   qty: "1",
   line_total: "",
   basis: null,
@@ -42,6 +50,10 @@ function linesFrom(receipt: Receipt | null): Line[] {
       description: clean.description,
       machine_description: clean.machine_description ?? "",
       suitable_for: clean.suitable_for ?? "",
+      included: clean.included ?? "",
+      specs: clean.specs ?? "",
+      breakdown_url: clean.breakdown_url ?? "",
+      product_video_url: clean.product_video_url ?? "",
       qty: String(clean.qty),
       line_total: String(clean.line_total),
     };
@@ -82,7 +94,17 @@ export default function ReceiptEditor({
     amount_received?: number;
     order_total?: number;
     summary?: string;
-    items?: { description: string; qty: number; line_total: number; machine_description?: string; suitable_for?: string }[];
+    items?: {
+      description: string;
+      qty: number;
+      line_total: number;
+      machine_description?: string;
+      suitable_for?: string;
+      included?: string;
+      specs?: string;
+      breakdown_url?: string;
+      product_video_url?: string;
+    }[];
   };
   defaults?: DocSettings | null;
   canEdit: boolean;
@@ -98,6 +120,10 @@ export default function ReceiptEditor({
             description: clean.description,
             machine_description: clean.machine_description ?? "",
             suitable_for: clean.suitable_for ?? "",
+            included: clean.included ?? "",
+            specs: clean.specs ?? "",
+            breakdown_url: clean.breakdown_url ?? "",
+            product_video_url: clean.product_video_url ?? "",
             qty: String(clean.qty),
             line_total: String(clean.line_total),
             basis: null,
@@ -349,10 +375,31 @@ export default function ReceiptEditor({
         <DocumentCataloguePicker
           currency={currencyCode}
           canEdit={canEdit && !pending}
-          onAdd={({ description, machine_description, suitable_for, qty, price, basis }) => {
+          onAdd={({
+            description,
+            machine_description,
+            suitable_for,
+            included,
+            specs,
+            breakdown_url,
+            product_video_url,
+            qty,
+            price,
+            basis,
+          }) => {
             if (!canEdit || pending) return;
             const line: Line = {
-              ...blank(), description, machine_description, suitable_for, qty, line_total: price, basis: basis ?? null,
+              ...blank(),
+              description,
+              machine_description,
+              suitable_for,
+              included,
+              specs,
+              breakdown_url,
+              product_video_url,
+              qty,
+              line_total: price,
+              basis: basis ?? null,
             };
             setLines((all) => {
               const first = all[0];
@@ -441,6 +488,12 @@ export default function ReceiptEditor({
             label: line.description,
             machine_description: line.machine_description,
             suitable_for: line.suitable_for,
+            included: line.included,
+            specs: line.specs,
+            breakdown_url: line.breakdown_url,
+            product_video_url: line.product_video_url,
+            price: line.line_total,
+            currency: currencyCode,
           }))}
           canEdit={canEdit && !pending}
           onChange={(i, patch) => set(i, patch)}

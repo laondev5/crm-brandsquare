@@ -1,16 +1,20 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
-import { deleteOrgFileAction, uploadOrgFileAction } from "@/app/actions/files";
-import { humanSize, type LeadFile } from "@/lib/types";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { deleteOrgFileAction } from "@/app/actions/files";
+import { sendOrgFiles } from "@/lib/org-files-client";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ORG_FILE_CATEGORIES, humanSize, type LeadFile, type OrgFileCategory } from "@/lib/types";
 
 /**
- * Documents that belong to a company — a signed agreement, a KYC pack, a
- * price list agreed on paper.
+ * The paperwork that belongs to a company rather than to one sale.
  *
- * The list is whatever the server returned after the last change, not what
- * the browser hopes is attached, so a file that failed to save never sits on
- * screen looking as though it did.
+ * It is filed under the three questions a company record has to answer: what
+ * the company looks like, who signs for it, and whether it is real. A file
+ * uploaded here goes straight from the browser to WordPress — the same route
+ * the WhatsApp attachments use — because a scanned certificate is bigger than
+ * anything the dashboard can be asked to carry.
  */
 export default function OrgFiles({
   orgId,
@@ -21,32 +25,40 @@ export default function OrgFiles({
   initial: LeadFile[];
   canWrite: boolean;
 }) {
+  const router = useRouter();
   const [files, setFiles] = useState<LeadFile[]>(initial);
-  const [err, setErr] = useState("");
+  const [shownFrom, setShownFrom] = useState(initial);
+  const [errors, setErrors] = useState<string[]>([]);
   const [busy, startTransition] = useTransition();
-  const input = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<LeadFile | null>(null);
 
-  const send = (file: File) => {
-    setErr("");
-    const form = new FormData();
-    form.append("file", file, file.name);
+  // A file uploaded straight to WordPress is invisible here until the server
+  // re-renders, so a refresh replaces the list — and only then, or a delete
+  // would be undone by the next render.
+  if (shownFrom !== initial) {
+    setShownFrom(initial);
+    setFiles(initial);
+  }
 
+  const attach = (category: OrgFileCategory, chosen: FileList | null) => {
+    const list = Array.from(chosen ?? []);
+    if (!list.length) return;
+    setErrors([]);
     startTransition(async () => {
-      const res = await uploadOrgFileAction(orgId, form);
-      if ("error" in res) setErr(res.error);
-      else setFiles(res.files);
-      // Clearing the picker matters: without it, choosing the same file again
-      // fires no change event and the second upload silently never happens.
-      if (input.current) input.current.value = "";
+      const problems = await sendOrgFiles(orgId, list.map((file) => ({ category, file })));
+      setErrors(problems);
+      // The browser spoke to WordPress directly, so only a fresh render from the
+      // server knows which of them actually landed.
+      router.refresh();
     });
   };
 
   const remove = (f: LeadFile) => {
     if (!confirm(`Remove ${f.name}? This deletes the file itself, not just the link to it.`)) return;
-    setErr("");
+    setErrors([]);
     startTransition(async () => {
       const res = await deleteOrgFileAction(orgId, f.id);
-      if ("error" in res) setErr(res.error);
+      if ("error" in res) setErrors([res.error]);
       else setFiles(res.files);
     });
   };
@@ -60,59 +72,131 @@ export default function OrgFiles({
           {files.length} {files.length === 1 ? "file" : "files"}
         </small>
       </div>
-      <p style={{ margin: "6px 0 12px", fontSize: 12.5, color: "var(--muted)" }}>
-        Agreements, KYC documents, anything that belongs to the company rather than to one sale.
-      </p>
 
-      {err && <div className="msg err">{err}</div>}
-
-      {files.length === 0 ? (
-        <p className="empty" style={{ padding: "6px 0 14px", margin: 0 }}>
-          Nothing attached yet.
-        </p>
-      ) : (
-        <ul className="filelist">
-          {files.map((f) => (
-            <li key={f.id}>
-              <a href={f.url} target="_blank" rel="noopener noreferrer" className="name">
-                {f.name}
-              </a>
-              <small>
-                {humanSize(f.size_bytes)}
-                {f.uploaded_by_name ? ` · ${f.uploaded_by_name}` : ""} · {fmt(f.created_at)}
-              </small>
-              {canWrite && (
-                <button
-                  className="btn ghost sm"
-                  disabled={busy}
-                  onClick={() => remove(f)}
-                  aria-label={`Remove ${f.name}`}
-                >
-                  ✕
-                </button>
-              )}
-            </li>
+      {errors.length > 0 && (
+        <div className="msg err">
+          {errors.map((line) => (
+            <div key={line}>{line}</div>
           ))}
-        </ul>
+        </div>
       )}
 
-      {canWrite && (
-        <label className="btn ghost sm" style={{ marginTop: 12, display: "inline-flex" }}>
-          {busy ? "Working…" : "Attach a file"}
-          <input
-            ref={input}
-            type="file"
-            hidden
-            disabled={busy}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) send(f);
-            }}
-          />
-        </label>
-      )}
+      {ORG_FILE_CATEGORIES.map((group) => {
+        const mine = files.filter((f) => (f.category || "document") === group.key);
+        return (
+          <section key={group.key} className="org-files__group">
+            <div className="row" style={{ gap: 8 }}>
+              <h3 style={{ margin: 0, fontSize: 13.5 }}>{group.label}</h3>
+              <div style={{ flex: 1 }} />
+              {canWrite && (
+                <label className="btn ghost sm">
+                  {busy ? "Working…" : "Attach"}
+                  <input
+                    type="file"
+                    multiple
+                    hidden
+                    disabled={busy}
+                    onChange={(e) => {
+                      attach(group.key, e.target.files);
+                      // Choosing the same file again fires no change event, so the
+                      // picker is cleared once it has been read.
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            <p style={{ margin: "4px 0 8px", fontSize: 12.5, color: "var(--muted)" }}>{group.note}</p>
+
+            {mine.length === 0 ? (
+              <p className="empty" style={{ margin: 0, padding: "2px 0 6px" }}>
+                Nothing here yet.
+              </p>
+            ) : (
+              <ul className="filelist">
+                {mine.map((f) => (
+                  <li key={f.id}>
+                    <button
+                      type="button"
+                      className="org-files__name"
+                      onClick={() => setPreview(f)}
+                      title={`Preview ${f.name}`}
+                    >
+                      {f.name}
+                    </button>
+                    <small>
+                      {humanSize(f.size_bytes)}
+                      {f.uploaded_by_name ? ` · ${f.uploaded_by_name}` : ""} · {fmt(f.created_at)}
+                    </small>
+                    <span className="org-files__actions">
+                      <a href={f.url} target="_blank" rel="noopener noreferrer" className="btn ghost sm">
+                        Download
+                      </a>
+                      {canWrite && (
+                        <button
+                          className="btn ghost sm"
+                          disabled={busy}
+                          onClick={() => remove(f)}
+                          aria-label={`Remove ${f.name}`}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+
+      <Dialog open={!!preview} onOpenChange={(open) => !open && setPreview(null)}>
+        <DialogContent className="org-preview">
+          <DialogHeader>
+            <DialogTitle>{preview?.name}</DialogTitle>
+          </DialogHeader>
+          {preview && <Preview file={preview} />}
+        </DialogContent>
+      </Dialog>
     </div>
   );
+}
+
+/**
+ * Shown from the dashboard's own address.
+ *
+ * The file lives on WordPress at a URL that needs a ticket, and a ticket in a
+ * page the browser renders is a link anyone could hand on. `/api/org-files`
+ * streams it in place instead, so the preview needs nothing but a session.
+ */
+function Preview({ file }: { file: LeadFile }) {
+  const src = `/api/org-files/${file.id}`;
+  const kind = previewKind(file);
+
+  if (kind === "none") {
+    return (
+      <p style={{ margin: 0, fontSize: 13 }}>
+        A {file.mime || "file"} cannot be shown here.{" "}
+        <a href={file.url} target="_blank" rel="noopener noreferrer">
+          Download it
+        </a>
+        .
+      </p>
+    );
+  }
+
+  return kind === "image" ? (
+    <img src={src} alt={file.name} className="org-preview__image" />
+  ) : (
+    <iframe src={src} title={file.name} className="org-preview__pdf" />
+  );
+}
+
+function previewKind(file: LeadFile): "image" | "pdf" | "none" {
+  if (/^image\/(png|jpeg|gif|webp)$/i.test(file.mime || "")) return "image";
+  if (/pdf/i.test(file.mime || "") || /\.pdf$/i.test(file.name)) return "pdf";
+  return "none";
 }
 
 function fmt(d: string) {

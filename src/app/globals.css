@@ -1265,6 +1265,25 @@
   .filelist li small { grid-area: meta; color: var(--muted); font-size: 12px; }
   .filelist li button { grid-area: btn; }
 
+  /* ---------- company files ----------
+     One company record answers three questions — what it looks like, who signs
+     for it, whether it is real — so its files are filed under those, each with
+     its own picker. The name is a button because clicking it previews the file
+     in place rather than opening a tab on the marketing site. */
+  .org-files__group { padding: 12px 0; border-top: 1px solid var(--line); }
+  .org-files__group:first-of-type { padding-top: 4px; border-top: 0; }
+  .filelist li .org-files__name {
+    grid-area: name; justify-self: start;
+    border: 0; background: none; padding: 0; cursor: pointer;
+    font-weight: 600; font-size: inherit; color: var(--p); text-align: left;
+  }
+  .filelist li .org-files__name:hover { text-decoration: underline; }
+  .org-files__actions { grid-area: btn; display: inline-flex; align-items: center; gap: 6px; justify-self: end; }
+
+  .org-preview { max-width: min(920px, calc(100vw - 3rem)); }
+  .org-preview__image { display: block; width: 100%; height: auto; border-radius: 6px; }
+  .org-preview__pdf { display: block; width: 100%; height: min(72vh, 780px); border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+
   /* ---------- saved views ---------- */
   .views {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
@@ -1495,6 +1514,11 @@
   background: #fff1e6; color: var(--p); font-size: 11px; font-weight: 700;
 }
 .machine-details__blank { font-size: 12px; color: var(--muted); padding: 6px 2px; }
+.machine-details__catalogue { display: grid; gap: 4px; justify-items: start; padding-top: 2px; }
+.doc-form__hint--bad { color: var(--err); }
+/* What is included / key specifications, as the bulleted block it prints as. */
+.machine-list { margin: 0; padding: 0 0 0 18px; font-size: 13px; line-height: 1.6; color: var(--ink); }
+.machine-list li { margin: 0 0 2px; }
 /* A conversion happened: say so once, on whichever document was open. */
 .doc-converted {
   font-size: 12.5px; line-height: 1.5; margin: 0 0 10px; padding: 8px 11px;

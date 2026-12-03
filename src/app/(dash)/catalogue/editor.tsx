@@ -35,7 +35,12 @@ export default function CatalogueEditor({
       <input type="hidden" name="id" value={item?.id ?? ""} />
 
       {state?.error && <div className="msg err">{state.error}</div>}
-      {state?.ok && <div className="msg ok">Saved.</div>}
+      {state?.ok && !state.existing && <div className="msg ok">Saved.</div>}
+      {state?.ok && state.existing && (
+        <div className="msg ok">
+          This machine was already in the catalogue, so nothing was added to it.
+        </div>
+      )}
 
       <h2>The machine</h2>
       <div className="qt-grid">
@@ -87,6 +92,35 @@ export default function CatalogueEditor({
           placeholder={"Capacity: 400–800 kg/hr\nGrinding motor: 22 kW\nTotal power: 34.1 kW"}
         />
       </label>
+      <label className="f">
+        <span>What is included — one per line</span>
+        <textarea
+          name="included"
+          rows={5}
+          defaultValue={item?.included ?? ""}
+          placeholder={"Full automatic bagging and stitching unit\nSewing machine with spare needles\nInstallation and commissioning\nOperator training on site\n1-year warranty and spare parts kit"}
+        />
+      </label>
+      <div className="qt-grid">
+        <label className="f">
+          <span>Full machine breakdown</span>
+          <input
+            type="text"
+            name="breakdown_url"
+            defaultValue={item?.breakdown_url ?? ""}
+            placeholder="https://brandsquare.ng/breakdowns/gd-60b.pdf"
+          />
+        </label>
+        <label className="f">
+          <span>Product video</span>
+          <input
+            type="text"
+            name="product_video_url"
+            defaultValue={item?.product_video_url ?? ""}
+            placeholder="https://youtube.com/watch?v=…"
+          />
+        </label>
+      </div>
 
       <h2 style={{ marginTop: 18 }}>Price and picture</h2>
       <div className="qt-grid">
@@ -124,7 +158,7 @@ export default function CatalogueEditor({
         </div>
       ) : (
         <p className="empty" style={{ marginTop: 16 }}>
-          Only an admin can change the catalogue.
+          Only an admin can change a machine that is already listed.
         </p>
       )}
     </form>

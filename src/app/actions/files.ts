@@ -3,10 +3,26 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { deleteLeadFile, uploadLeadFile, uploadOrgFile } from "@/lib/queries";
+import { orgFilePass, type UploadPass } from "@/lib/wa-upload";
 import { ApiError } from "@/lib/api";
-import type { LeadFile } from "@/lib/types";
+import type { LeadFile, OrgFileCategory } from "@/lib/types";
 
 type Result = { files: LeadFile[] } | { error: string };
+
+/**
+ * Permission for the browser to hand one company file straight to WordPress.
+ *
+ * It exists because of a ceiling nobody can raise: the host refuses any request
+ * body over 4.5 MB before the dashboard's own code runs. A company's paperwork
+ * — a scanned certificate, a logo pack — goes over that easily, and trying to
+ * push it through the save button is what produced "the connection was
+ * interrupted" on a company that had, in fact, been created.
+ */
+export async function orgFilePassAction(orgId: number): Promise<UploadPass | { error: string }> {
+  const me = await requireUser();
+  if (!orgId) return { error: "Save the company before attaching its files." };
+  return orgFilePass(orgId, me);
+}
 
 /**
  * Uploads are capped here as well as by WordPress.
@@ -39,8 +55,18 @@ export async function uploadFileAction(leadId: number, form: FormData): Promise<
   }
 }
 
-/** The same file list, when the record it hangs off is a company. */
-export async function uploadOrgFileAction(orgId: number, form: FormData): Promise<Result> {
+/**
+ * The fallback route: a company file carried through the dashboard.
+ *
+ * Only worth trying when the direct upload was refused, and only for something
+ * small enough to survive the host's body limit -- which is why the caller
+ * checks the size before it bothers.
+ */
+export async function uploadOrgFileAction(
+  orgId: number,
+  form: FormData,
+  category?: OrgFileCategory
+): Promise<Result> {
   const me = await requireUser();
 
   const file = form.get("file");
@@ -52,7 +78,7 @@ export async function uploadOrgFileAction(orgId: number, form: FormData): Promis
   }
 
   try {
-    const res = await uploadOrgFile(orgId, me, file);
+    const res = await uploadOrgFile(orgId, me, file, category);
     revalidatePath(`/organizations/${orgId}`);
     return { files: res.files ?? [] };
   } catch (e) {

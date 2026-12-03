@@ -439,7 +439,24 @@ interface DetailLine {
   description: string;
   machine_description?: string;
   suitable_for?: string;
+  /** What comes with this machine, one delivery per line. */
+  included?: string;
+  /** Key specifications, one per line. */
+  specs?: string;
+  breakdown_url?: string;
+  product_video_url?: string;
 }
+
+/** The labelled rows a machine block prints, in the reference's own order. The
+ *  two links are not rows: they get their own pair of lines (see `linkRow`).
+ *  A label has to live in a 27 mm cell, so the delivery list reads "INCLUDED"
+ *  rather than the sentence the screen uses. */
+const DETAIL_FIELDS: [string, keyof Omit<DetailLine, "description">][] = [
+  ["DESCRIPTION", "machine_description"],
+  ["SUITABLE FOR", "suitable_for"],
+  ["INCLUDED", "included"],
+  ["KEY SPECIFICATIONS", "specs"],
+];
 
 /**
  * Documents saved before descriptions had their own field carry the whole
@@ -451,6 +468,69 @@ function cleanMachineLines<T extends DetailLine>(items: T[]): T[] {
   return items.map(cleanDocumentLine);
 }
 
+/** The two links the papers print under every machine. */
+const QUOTE_LINK_LABELS = [
+  { label: "Full Machine Breakdown:", urlKey: "breakdown_url" },
+  { label: "Product Video:", urlKey: "product_video_url" },
+] as const;
+
+/** The blue a link is printed in on these papers. */
+const LINK_BLUE = "#0000ff";
+
+/** A URL long enough for its own line must still be clickable and stay on the
+ *  page: split it at slashes, then hard-wrap anything that survives. */
+function wrapUrl(doc: jsPDF, url: string, w: number): string[] {
+  font(doc, "normal", 8.2, LINK_BLUE);
+  if (doc.getTextWidth(url) <= w) return [url];
+  const parts = url.split(/(?<=\/)/).filter(Boolean);
+  const lines: string[] = [];
+  let current = "";
+  for (let part of parts) {
+    while (doc.getTextWidth(part) > w) {
+      let take = part;
+      while (take.length > 1 && doc.getTextWidth(take) > w) take = take.slice(0, -1);
+      if (current) { lines.push(current); current = ""; }
+      lines.push(take);
+      part = part.slice(take.length);
+    }
+    if (current && doc.getTextWidth(current + part) > w) { lines.push(current); current = part; }
+    else current += part;
+  }
+  if (current.trim()) lines.push(current.trim());
+  return lines;
+}
+
+/**
+ * A labelled link pair — "Full Machine Breakdown:" over its address — drawn as
+ * two ruled rows in the table's own geometry, so it reads with the rows above
+ * it instead of floating beside them.
+ */
+function linkRow(doc: jsPDF, y: number, label: string, url: string, labelW: number, valueW: number): number {
+  const pad = 2.6;
+  const size = 8.2;
+  const lineH = size * 0.3528 * 1.28;
+  const lines = wrapUrl(doc, url, valueW - pad * 2);
+  const h = Math.max(7, lines.length * lineH + pad * 2);
+  // A label alone at the foot of a page is not a row: move the pair over.
+  y = newPage(doc, y, h);
+  cell(doc, label, M, y, labelW, h, {
+    fill: SOFT, stroke: LINE, bold: true, size: 7.6, color: MUTED, middle: false,
+  });
+  cell(doc, "", M + labelW, y, valueW, h, { stroke: LINE });
+  font(doc, "normal", size, LINK_BLUE);
+  const first = y + pad + size * 0.3528;
+  lines.forEach((line, i) => {
+    const baseline = first + i * lineH;
+    doc.text(line, M + labelW + pad, baseline);
+    const w = doc.getTextWidth(line);
+    doc.setDrawColor(LINK_BLUE);
+    doc.setLineWidth(0.2);
+    doc.line(M + labelW + pad, baseline + 0.7, M + labelW + pad + w, baseline + 0.7);
+    doc.link(M + labelW + pad, baseline - size * 0.3528, w, lineH, { url });
+  });
+  return y + h + 1.4;
+}
+
 function machineDetails(doc: jsPDF, from: number, items: DetailLine[]): number {
   const labelW = 27;
   const valueW = CONTENT - labelW;
@@ -460,25 +540,31 @@ function machineDetails(doc: jsPDF, from: number, items: DetailLine[]): number {
 
   const blocks = items
     .map((item, i) => ({ item, number: i + 1 }))
-    .filter(({ item }) => !!(item.machine_description || "").trim() || !!(item.suitable_for || "").trim())
+    .filter(({ item }) => DETAIL_FIELDS.some(([, key]) => !!String(item[key] ?? "").trim()))
     .map(({ item, number }) => {
       font(doc, "bold", 9.2, NAVY);
       const titleLines = doc.splitTextToSize(
         `${number}.  ${(item.description || "—").split("\n")[0].trim()}`, CONTENT
       ) as string[];
       const rows: { label: string; lines: string[] }[] = [];
-      for (const [label, value] of [
-        ["DESCRIPTION", item.machine_description || ""],
-        ["SUITABLE FOR", item.suitable_for || ""],
-      ] as [string, string][]) {
+      for (const [label, key] of DETAIL_FIELDS) {
+        if (key === "breakdown_url" || key === "product_video_url") continue;
+        const value = String(item[key] ?? "");
         if (!value.trim()) continue;
         font(doc, "normal", size, INK);
         rows.push({ label, lines: doc.splitTextToSize(value.trim(), valueW - pad * 2) as string[] });
       }
-      const height =
+      const links = QUOTE_LINK_LABELS
+        .map(({ label, urlKey }) => ({ label, url: (item[urlKey] || "").trim() }))
+        .filter((link) => !!link.url);
+      const textHeight =
         titleLines.length * 4.2 + 2 +
         rows.reduce((h, row) => h + Math.max(7, row.lines.length * lineH + pad * 2) + 1.4, 0);
-      return { number, titleLines, rows, height };
+      const linkHeight = links.reduce((h, link) => {
+        const lines = wrapUrl(doc, link.url, valueW - pad * 2);
+        return h + Math.max(7, lines.length * 8.2 * 0.3528 * 1.28 + pad * 2) + 1.4;
+      }, 0);
+      return { number, titleLines, rows, links, height: textHeight + linkHeight };
     });
   if (!blocks.length) return from;
 
@@ -502,6 +588,7 @@ function machineDetails(doc: jsPDF, from: number, items: DetailLine[]): number {
       cell(doc, row.lines, M + labelW, y, valueW, h, { stroke: LINE, size, middle: false });
       y += h + 1.4;
     }
+    for (const link of block.links) y = linkRow(doc, y, link.label, link.url, labelW, valueW);
     y += 4;
   }
   return y + 4;
@@ -528,6 +615,14 @@ interface QuoteCell {
   color?: string;
   align?: Align;
   repeat?: boolean;
+}
+
+/** One labelled fact in the quotation's meta block. `label` is drawn only on
+ *  the first row of its column; the rest are named by their own band. */
+interface QuoteMetaRow {
+  label: string;
+  text: string;
+  link?: string;
 }
 
 /** A flow cursor shared by all quotation sections, including oversized rows. */
@@ -566,8 +661,19 @@ class QuotationLayout {
     this.y += gap;
   }
 
-  row(cells: QuoteCell[], header?: () => void, minHeight = 20.3291, size = 8, keepTogether = true) {
-    const wrapped = cells.map((c) => this.wrap(c.text, c.width - 10.5, size, c.bold));
+  /**
+   * `origin`/`span` place a row somewhere other than the full content width —
+   * used by the meta stacks, which sit two beside each other. Left alone they
+   * keep every existing caller spanning from `Q.left` across `Q.width`. A cell
+   * wider than the span is trimmed to it, so a stack can hand `row()` its own
+   * widths unchanged.
+   */
+  row(cells: QuoteCell[], header?: () => void, minHeight = 20.3291, size = 8, keepTogether = true, origin = Q.left, span = Q.width) {
+    const boxes = cells.map((c, i) => ({
+      ...c,
+      width: Math.max(1, i === cells.length - 1 ? span - (cells.slice(0, -1).reduce((w, p) => w + p.width, 0)) : c.width),
+    }));
+    const wrapped = boxes.map((c) => this.wrap(c.text, c.width - 10.5, size, c.bold));
     const total = Math.max(1, ...wrapped.map((lines) => lines.length));
     const height = (n: number) => minHeight + (n - 1) * Q.leading;
     // Split oversized rows, but keep ordinary rows with their first heading.
@@ -585,8 +691,8 @@ class QuotationLayout {
       const count = Math.min(total - offset, Math.max(1,
         1 + Math.floor((Q.bottom - this.y - minHeight) / Q.leading)));
       const h = height(count);
-      let x = Q.left;
-      cells.forEach((c, i) => {
+      let x = origin;
+      boxes.forEach((c, i) => {
         const lines = c.repeat ? wrapped[i] : wrapped[i].slice(offset, offset + count);
         this.doc.setFillColor(c.fill || WHITE);
         this.doc.setDrawColor(Q.rule);
@@ -601,6 +707,81 @@ class QuotationLayout {
       });
       this.y += h;
       offset += count;
+    }
+  }
+
+  /**
+   * The meta block: two columns of label band over value cell, side by side.
+   * Each fact gets its own bordered cell and a fact with nothing in it gets
+   * none, which is why one column can finish before the other — white at the
+   * foot of a column, never an empty box. Every band names the fact under it,
+   * so DATE and VALID UNTIL read as two cells rather than one box with two
+   * lines in it. A value longer than its cell is kept to three lines here
+   * rather than flowed across pages: this is a header row, and every fact is
+   * still printed in full by the sections below it.
+   */
+  metaBlock(columns: { origin: number; width: number; rows: QuoteMetaRow[] }[], size = 8) {
+    const headSize = 7.5;
+    const rowH = 21.75;
+    const cols = columns.map((col) => {
+      const lines: string[][] = [];
+      const rows = col.rows.filter((row) => !!row.text.trim()).map((row) => {
+        let wrapped = this.wrap(row.text, col.width - 10.5, size);
+        if (wrapped.length > 3) {
+          // Re-wrap from the joined prefix until the ellipsis still fits on the
+          // last line, so the cut lands inside the cell rather than past it.
+          let kept = wrapped.slice(0, 3).join(" ").replace(/\s+/g, " ").trim();
+          for (;;) {
+            const attempt = this.wrap(`${kept}…`, col.width - 10.5, size);
+            if (attempt.length <= 3) { wrapped = [...attempt.slice(0, 2), attempt[2]]; break; }
+            kept = kept.slice(0, Math.max(0, kept.length - 24)).trim();
+            if (!kept) { wrapped = ["…"]; break; }
+          }
+        }
+        lines.push(wrapped);
+        return { ...row, text: wrapped.join("\n") };
+      });
+      return { ...col, rows, lines, heights: rows.map((_, i) => Math.max(rowH, lines[i].length * Q.leading)) };
+    }).filter((col) => col.rows.length);
+    if (!cols.length) return;
+
+    // Move the whole block over when it fits on a fresh page but not here.
+    const tallest = Math.max(...cols.map((col) => col.heights.reduce((h, n) => h + n, 0)));
+    if (tallest <= Q.bottom - Q.top && this.y + tallest > Q.bottom) this.page();
+
+    for (let step = 0; step < Math.max(...cols.map((col) => col.rows.length)); step += 1) {
+      const open = cols.filter((col) => col.rows[step]);
+      const height = Math.max(...open.map((col) => col.heights[step]));
+      // `ensure` keeps the cursor honest: a column that cannot fit moves both
+      // to the next page rather than painting over the footer.
+      this.ensure(height + headSize * 1.32 + 3.02);
+      const top = this.y;
+      open.forEach((col) => {
+        this.doc.setFillColor(Q.meta);
+        this.doc.setDrawColor(Q.rule);
+        this.doc.setLineWidth(0.75);
+        this.doc.rect(col.origin, top, col.width, headSize * 1.32 + 3.02, "FD");
+        font(this.doc, "bold", headSize, NAVY);
+        this.doc.text(col.rows[step].label, col.origin + col.width / 2, top + headSize * 0.9053, { align: "center" });
+
+        const bodyTop = top + headSize * 1.32 + 3.02;
+        const lines = col.lines[step];
+        const h = col.heights[step];
+        this.doc.setFillColor(WHITE);
+        this.doc.rect(col.origin, bodyTop, col.width, h, "FD");
+        font(this.doc, "normal", size, Q.ink);
+        const baseline = bodyTop + (h - (lines.length - 1) * Q.leading) / 2 + size * 0.326;
+        lines.forEach((line, n) => this.doc.text(line, col.origin + 5.25, baseline + n * Q.leading));
+        const link = col.rows[step].link;
+        if (link) {
+          this.doc.link(col.origin + 5.25, bodyTop, col.width - 10.5, h, { url: link });
+          const first = this.doc.getTextWidth(lines[0]);
+          this.doc.setDrawColor(Q.teal);
+          this.doc.setLineWidth(0.45);
+          this.doc.line(col.origin + 5.25, baseline + 1.1, col.origin + 5.25 + first, baseline + 1.1);
+        }
+      });
+      this.y = top + headSize * 1.32 + 3.02 + height;
     }
   }
 
@@ -627,7 +808,7 @@ class QuotationLayout {
   }
 
   /** Plain text remains plain text. Only explicit headings are styled. */
-  narrative(text: string, defaultHeading = "") {
+  narrative(text: string, defaultHeading = "", skipHeadings: RegExp[] = []) {
     const lines = text.replace(/\r\n?/g, "\n").split("\n");
     const first = lines.find((line) => line.trim());
     if (!first) return;
@@ -635,15 +816,23 @@ class QuotationLayout {
     let addOn = false;
     let included = false;
     let lastWasLink = false;
+    /* A block already printed from the line data is dropped here rather than
+     * printed twice: structured values win over the same words in free text. */
+    let skipBlock: RegExp | null = null;
     for (const raw of lines) {
       const line = raw.trim();
-      if (!line) { this.y += 4; continue; }
+      if (!line) { if (!skipBlock) this.y += 4; continue; }
       lastWasLink = false;
       const heading = quoteHeading(line);
       if (heading) {
+        const skip = skipHeadings.find((pattern) => pattern.test(heading));
+        skipBlock = skip ?? null;
+        if (skip) continue;
         addOn = /^add[ -]on\b/i.test(heading);
         included = /^what is included\b/i.test(heading);
         this.heading(heading, Q.teal, included ? 8 : 10, 22);
+      } else if (skipBlock) {
+        continue;
       } else if (/^(?:Full Machine Breakdown|Product Video)\s*:/i.test(line)) {
         if (/^Full Machine Breakdown/i.test(line)) this.y += 13.5;
         this.ensure(32);
@@ -723,6 +912,16 @@ function quoteHeading(line: string): string | null {
   return null;
 }
 
+/**
+ * A link block drawn the way `narrative()` draws one, so the structured path
+ * and the free-text path are the same ink on the same paper: the address in
+ * the link blue, underlined and clickable.
+ */
+function quoteLinkLines(layout: QuotationLayout, url: string) {
+  layout.ensure(32);
+  layout.text(url, { size: 7, color: LINK_BLUE, link: url, gap: 3.727 });
+}
+
 export function quotePdf(quote: Quote, business: Letterhead, preparedBy = ""): Blob {
   const layout = new QuotationLayout();
   const { doc } = layout;
@@ -780,14 +979,30 @@ export function quotePdf(quote: Quote, business: Letterhead, preparedBy = ""): B
   });
 
   layout.y = 150.4589;
-  const metaHeader = () => layout.row(["DATE", "PREPARED FOR"].map((text) => ({
-    text, width: Q.width / 2, fill: Q.meta, bold: true, color: NAVY, align: "center",
-  })), undefined, 19.5, 7.5);
-  metaHeader();
-  layout.row([
-    { text: [longDate(quote.issued_on), quote.valid_until ? `Valid until: ${longDate(quote.valid_until)}` : ""].filter(Boolean).join("\n"), width: Q.width / 2 },
-    { text: [quote.customer_name, quote.customer_company, quote.customer_email, quote.customer_phone].filter(Boolean).join("\n"), width: Q.width / 2 },
-  ], metaHeader, 21.75, 8, false);
+  /* One bordered cell per fact, in two columns that share the line: the date
+   * information on the left, who it was prepared for on the right. A fact with
+   * nothing in it gets no cell at all, so a customer with no company shows no
+   * empty box. */
+  const metaGap = 6;
+  const halfWidth = (Q.width - metaGap) / 2;
+  layout.metaBlock([
+    {
+      origin: Q.left, width: halfWidth,
+      rows: [
+        { label: "DATE", text: longDate(quote.issued_on) },
+        { label: "VALID UNTIL", text: quote.valid_until ? longDate(quote.valid_until) : "" },
+      ],
+    },
+    {
+      origin: Q.left + halfWidth + metaGap, width: halfWidth,
+      rows: [
+        { label: "PREPARED FOR", text: quote.customer_name },
+        { label: "COMPANY", text: quote.customer_company },
+        { label: "EMAIL", text: quote.customer_email, link: quote.customer_email ? `mailto:${quote.customer_email}` : undefined },
+        { label: "PHONE", text: quote.customer_phone },
+      ],
+    },
+  ]);
   layout.y += 10.15;
 
   // Preserve legacy machine descriptions separately from headed narrative sections.
@@ -796,9 +1011,21 @@ export function quotePdf(quote: Quote, business: Letterhead, preparedBy = ""): B
   const headingAt = detailLines.findIndex((line) => quoteHeading(line));
   const preamble = (headingAt < 0 ? detailText : detailLines.slice(0, headingAt).join("\n")).trim();
   const narrative = headingAt < 0 ? "" : detailLines.slice(headingAt).join("\n");
-  const described = items.filter((item) => item.machine_description?.trim() || item.suitable_for?.trim());
+  const described = items.filter((item) => DETAIL_FIELDS.some(([, key]) => !!String(item[key] ?? "").trim()));
   const machines: DetailLine[] = described.length ? described : items.length ? [items[0]] : [];
   if (!machines.length && (preamble || quote.suitable_for)) machines.push({ description: "" });
+
+  /* What the lines already say must not be said again by the document's free
+   * text: whichever blocks are printed from the line data are dropped here. */
+  const hasLineField = (key: keyof Omit<DetailLine, "description">) =>
+    machines.some((item) => !!String(item[key] ?? "").trim());
+  const skipFromNarrative = [
+    ...(hasLineField("included") ? [/^what is included\b/i] : []),
+    ...(hasLineField("specs") ? [/^key specifications\b/i] : []),
+    ...QUOTE_LINK_LABELS.filter(({ urlKey }) => hasLineField(urlKey)).map(({ label }) =>
+      new RegExp(`^${label.replace(":", "\\s*:")}`, "i")),
+  ];
+
   let usedPreamble = false;
   if (machines.length) {
     layout.heading("MACHINE DETAILS", NAVY, 10, 41);
@@ -808,7 +1035,13 @@ export function quotePdf(quote: Quote, business: Letterhead, preparedBy = ""): B
       if (i === 0 && preamble && !description.trim()) { description = preamble; usedPreamble = true; }
       else if (i === 0 && preamble === description.trim()) usedPreamble = true;
       const suitable = [item.suitable_for || "", ...(i === 0 && quote.suitable_for?.trim() !== item.suitable_for?.trim() ? [quote.suitable_for] : [])].filter(Boolean).join("\n");
-      const fields = [["MACHINE NAME", item.description], ["DESCRIPTION", description], ["SUITABLE FOR", suitable]];
+      const fields: [string, string][] = [
+        ["MACHINE NAME", item.description],
+        ["DESCRIPTION", description],
+        ["SUITABLE FOR", suitable],
+        ["WHAT IS INCLUDED", item.included || ""],
+        ["KEY SPECIFICATIONS", item.specs || ""],
+      ];
       fields.forEach(([label, value]) => {
         if (!value) return;
         layout.row([
@@ -816,6 +1049,13 @@ export function quotePdf(quote: Quote, business: Letterhead, preparedBy = ""): B
           { text: value, width: Q.width / 2 },
         ], undefined, 20.3291, 8, label !== "MACHINE NAME");
       });
+      for (const { label, urlKey } of QUOTE_LINK_LABELS) {
+        const url = (item[urlKey] || "").trim();
+        if (!url) continue;
+        layout.ensure(34);
+        layout.text(label, { bold: true, size: 8.5, color: NAVY, gap: 2 });
+        quoteLinkLines(layout, url);
+      }
     });
     layout.y += 10.15;
   }
@@ -840,9 +1080,9 @@ export function quotePdf(quote: Quote, business: Letterhead, preparedBy = ""): B
     layout.text(`VAT: ${amountText(quote.tax_percent)}% applies to the prices above.`);
   }
   layout.y += 10.15;
-  if (preamble && !usedPreamble) layout.narrative(preamble, "ADDITIONAL DETAILS");
-  layout.narrative(narrative);
-  layout.narrative(quote.specs || "", "KEY SPECIFICATIONS");
+  if (preamble && !usedPreamble) layout.narrative(preamble, "ADDITIONAL DETAILS", skipFromNarrative);
+  layout.narrative(narrative, "", skipFromNarrative);
+  layout.narrative(quote.specs || "", "KEY SPECIFICATIONS", skipFromNarrative);
   const defaultNotes = quote.valid_until
     ? DEFAULT_QUOTE_NOTES.replace("Quotation validity: 7 days from the date of this quotation.", `Quotation valid until: ${longDate(quote.valid_until)}.`)
     : DEFAULT_QUOTE_NOTES;
@@ -1339,7 +1579,7 @@ export function cataloguePdf(items: CatalogueItem[], business: Letterhead): Blob
     groups.set(key, list);
   }
 
-  const widths = [58, 30, 62, 30];
+  const widths = [52, 26, 70, 32];
   const xModel = M + widths[0];
   const xSpec = xModel + widths[1];
   const xPrice = xSpec + widths[2];
@@ -1362,11 +1602,20 @@ export function cataloguePdf(items: CatalogueItem[], business: Letterhead): Blob
 
     group.forEach((item, i) => {
       const spec = [item.description, item.specs].filter(Boolean).join("\n");
+      const included = (item.included || "").trim();
+      const links = QUOTE_LINK_LABELS
+        .map(({ label, urlKey }) => ({ label, url: (item[urlKey] || "").trim() }))
+        .filter((link) => !!link.url);
       font(doc, "normal", 8.6, INK);
       const nameLines = doc.splitTextToSize(item.name || "—", widths[0] - 5.2) as string[];
       const specLines = doc.splitTextToSize(spec || "—", widths[2] - 5.2) as string[];
+      // What comes with the machine is a delivery list, so it reads under the
+      // table rather than squeezed into a fifth column beside a price.
+      const includedLines = included ? doc.splitTextToSize(included, CONTENT - 9.2) as string[] : [];
       const rh = Math.max(12, Math.max(nameLines.length, specLines.length, 1) * 4.1 + 6);
-      y = newPage(doc, y, rh);
+      const detailH = includedLines.length ? 4.6 + includedLines.length * 3.9 + 2.4 : 0;
+      const linkH = links.length ? links.length * 8.6 + 2 : 0;
+      y = newPage(doc, y, rh + detailH + linkH);
 
       const fill = i % 2 ? SOFT : WHITE;
       cell(doc, item.name || "—", M, y, widths[0], rh, { stroke: LINE, size: 9, bold: true, fill });
@@ -1377,6 +1626,32 @@ export function cataloguePdf(items: CatalogueItem[], business: Letterhead): Blob
         bold: true, size: 9.4, color: ORANGE,
       });
       y += rh;
+
+      if (includedLines.length) {
+        font(doc, "bold", 7.6, MUTED);
+        doc.text("WHAT IS INCLUDED", M + 1.5, y + 4.6);
+        font(doc, "normal", 8.2, INK);
+        includedLines.forEach((line, n) => doc.text(line, M + 1.5, y + 4.6 + 3.9 + n * 3.9));
+        y += 4.6 + includedLines.length * 3.9 + 2.4;
+      }
+      for (const link of links) {
+        font(doc, "bold", 7.8, NAVY);
+        const labelWidth = doc.getTextWidth(link.label) + 2;
+        doc.text(link.label, M + 1.5, y + 4.4);
+        const lines = wrapUrl(doc, link.url, CONTENT - labelWidth - 3);
+        lines.forEach((line, n) => {
+          const baseline = y + 4.4 + n * 3.8;
+          font(doc, "normal", 8, LINK_BLUE);
+          doc.text(line, M + 1.5 + labelWidth, baseline);
+          const w = doc.getTextWidth(line);
+          doc.setDrawColor(LINK_BLUE);
+          doc.setLineWidth(0.2);
+          doc.line(M + 1.5 + labelWidth, baseline + 0.7, M + 1.5 + labelWidth + w, baseline + 0.7);
+          doc.link(M + 1.5 + labelWidth, baseline - 2.4, w, 3.4, { url: link.url });
+        });
+        y += Math.max(8.6, lines.length * 3.8 + 4);
+      }
+      if (links.length) y += 2;
     });
 
     y += 8;

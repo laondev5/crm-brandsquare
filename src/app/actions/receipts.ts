@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { machineBlock, machineLines } from "@/lib/doc-lines";
 import { isAdminRole, readMoney, type Receipt, type Role } from "@/lib/types";
 import {
   createReceipt,
@@ -27,8 +28,7 @@ function readForm(form: FormData): ReceiptInput {
   const descriptions = form.getAll("item_description").map(String);
   const quantities = form.getAll("item_qty").map(String);
   const amounts = form.getAll("item_amount").map(String);
-  const details = form.getAll("item_machine_description").map(String);
-  const suitable = form.getAll("item_suitable_for").map(String);
+  const machine = machineLines(form);
 
   // Receipts describe what arrived, so a line carries a total rather than a
   // unit price — the amount handed over for that item, as written.
@@ -37,8 +37,7 @@ function readForm(form: FormData): ReceiptInput {
       description: description.trim(),
       qty: readMoney(quantities[i] ?? "1") || 1,
       line_total: readMoney(amounts[i] ?? "0"),
-      machine_description: (details[i] ?? "").trim(),
-      suitable_for: (suitable[i] ?? "").trim(),
+      ...machineBlock(machine, i),
     }))
     .filter((item) => item.description !== "" || item.line_total > 0);
 

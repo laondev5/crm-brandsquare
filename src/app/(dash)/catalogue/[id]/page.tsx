@@ -89,6 +89,45 @@ export default async function CatalogueItemPage({ params }: { params: Promise<{ 
             </dl>
           </div>
 
+          {(item.included || item.specs) && (
+            <div className="card">
+              {item.included && (
+                <>
+                  <h2>What is included</h2>
+                  <ul className="machine-list">
+                    {item.included.split("\n").map((line, i) => (line.trim() ? <li key={i}>{line.trim()}</li> : null))}
+                  </ul>
+                </>
+              )}
+              {item.specs && (
+                <>
+                  <h2 style={{ marginTop: item.included ? 16 : 0 }}>Key specifications</h2>
+                  <ul className="machine-list">
+                    {item.specs.split("\n").map((line, i) => (line.trim() ? <li key={i}>{line.trim()}</li> : null))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
+
+          {(item.breakdown_url || item.product_video_url) && (
+            <div className="card">
+              <h2>Read more</h2>
+              <div style={{ display: "grid", gap: 8 }}>
+                {item.breakdown_url && (
+                  <a href={item.breakdown_url} target="_blank" rel="noopener noreferrer" className="underline">
+                    Full machine breakdown
+                  </a>
+                )}
+                {item.product_video_url && (
+                  <a href={item.product_video_url} target="_blank" rel="noopener noreferrer" className="underline">
+                    Product video
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
           {admin && (
             <div className="card">
               <h2>Danger</h2>

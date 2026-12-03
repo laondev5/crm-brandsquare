@@ -27,6 +27,7 @@ import type {
   Heatmap,
   Task,
   LeadFile,
+  OrgFileCategory,
   SavedView,
   MessageTemplate,
   DuplicateMatch,
@@ -1079,6 +1080,10 @@ export interface QuoteInput {
     note?: string;
     machine_description?: string;
     suitable_for?: string;
+    included?: string;
+    specs?: string;
+    breakdown_url?: string;
+    product_video_url?: string;
   }[];
 }
 
@@ -1870,11 +1875,19 @@ export async function updateOrganization(actor: DashUser, id: number, input: Org
   });
 }
 
-export async function uploadOrgFile(orgId: number, actor: DashUser, file: File) {
+/**
+ * A company file sent through the dashboard.
+ *
+ * This is the fallback route: it only works for files small enough to survive
+ * the host's request ceiling, so the browser tries the direct pass
+ * (orgFilePass) first and comes here only when that is refused.
+ */
+export async function uploadOrgFile(orgId: number, actor: DashUser, file: File, category?: OrgFileCategory) {
   const form = new FormData();
   form.append("file", file, file.name);
   form.append("actor_id", String(actor.id));
   form.append("actor_name", actor.name);
+  if (category) form.append("category", category);
   return api.upload<{ ok: true; files: LeadFile[] }>(`/organizations/${orgId}/files`, form);
 }
 
@@ -1925,6 +1938,10 @@ export interface InvoiceInput {
     unit_price: number;
     machine_description?: string;
     suitable_for?: string;
+    included?: string;
+    specs?: string;
+    breakdown_url?: string;
+    product_video_url?: string;
   }[];
 }
 
@@ -2006,6 +2023,10 @@ export interface ReceiptInput {
     line_total: number;
     machine_description?: string;
     suitable_for?: string;
+    included?: string;
+    specs?: string;
+    breakdown_url?: string;
+    product_video_url?: string;
   }[];
 }
 
@@ -2063,6 +2084,10 @@ export interface CatalogueInput {
   description?: string;
   suitable_for?: string;
   specs?: string;
+  /** What comes with the machine, one delivery per line. */
+  included?: string;
+  breakdown_url?: string;
+  product_video_url?: string;
   price?: number;
   currency?: string;
   image_url?: string;
@@ -2086,6 +2111,22 @@ export async function getCatalogueItem(id: number) {
 
 export async function createCatalogueItem(actor: DashUser, input: CatalogueInput) {
   return api.post<{ item: CatalogueItem }>("/catalogue", { ...input, actor_id: actor.id });
+}
+
+/**
+ * Add a machine only if the catalogue does not already carry it.
+ *
+ * The check is the plugin's, not ours: it compares the model, then the name,
+ * inside a lock, so two people clicking "Add to catalogue" on the same
+ * quotation on the same day produce one machine rather than two. The answer
+ * says which happened, and the screen is honest about it.
+ */
+export async function addCatalogueItemIfAbsent(actor: DashUser, input: CatalogueInput) {
+  return api.post<{ item: CatalogueItem; existing: boolean }>("/catalogue", {
+    ...input,
+    actor_id: actor.id,
+    if_absent: 1,
+  });
 }
 
 export async function updateCatalogueItem(actor: DashUser, id: number, input: CatalogueInput) {

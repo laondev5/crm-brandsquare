@@ -17,6 +17,10 @@ interface Line {
   note: string;
   machine_description: string;
   suitable_for: string;
+  included: string;
+  specs: string;
+  breakdown_url: string;
+  product_video_url: string;
   qty: string;
   unit_price: string;
   /** Set on lines copied from the catalogue, so a currency change can re-price
@@ -30,6 +34,10 @@ const blank = (): Line => ({
   note: "",
   machine_description: "",
   suitable_for: "",
+  included: "",
+  specs: "",
+  breakdown_url: "",
+  product_video_url: "",
   qty: "1",
   unit_price: "",
   basis: null,
@@ -45,6 +53,10 @@ function linesFrom(quote: Quote | null): Line[] {
       note: clean.note ?? "",
       machine_description: clean.machine_description ?? "",
       suitable_for: clean.suitable_for ?? "",
+      included: clean.included ?? "",
+      specs: clean.specs ?? "",
+      breakdown_url: clean.breakdown_url ?? "",
+      product_video_url: clean.product_video_url ?? "",
       qty: String(clean.qty),
       unit_price: String(clean.unit_price),
     };
@@ -277,10 +289,31 @@ export default function QuoteEditor({
         <DocumentCataloguePicker
           currency={currencyCode}
           canEdit={canEdit && !pending}
-          onAdd={({ description, machine_description, suitable_for, qty, price, basis }) => {
+          onAdd={({
+            description,
+            machine_description,
+            suitable_for,
+            included,
+            specs,
+            breakdown_url,
+            product_video_url,
+            qty,
+            price,
+            basis,
+          }) => {
             if (!canEdit || pending) return;
             const line: Line = {
-              ...blank(), description, machine_description, suitable_for, qty, unit_price: price, basis: basis ?? null,
+              ...blank(),
+              description,
+              machine_description,
+              suitable_for,
+              included,
+              specs,
+              breakdown_url,
+              product_video_url,
+              qty,
+              unit_price: price,
+              basis: basis ?? null,
             };
             setLines((all) => {
               const first = all[0];
@@ -384,6 +417,12 @@ export default function QuoteEditor({
             label: line.description,
             machine_description: line.machine_description,
             suitable_for: line.suitable_for,
+            included: line.included,
+            specs: line.specs,
+            breakdown_url: line.breakdown_url,
+            product_video_url: line.product_video_url,
+            price: line.unit_price,
+            currency: currencyCode,
           }))}
           canEdit={canEdit && !pending}
           onChange={(i, patch) => set(i, patch)}

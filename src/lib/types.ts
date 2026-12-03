@@ -843,11 +843,30 @@ export interface TaskCounts {
   done: number;
 }
 
+/**
+ * Where a company file belongs on the record.
+ *
+ * Three folders because the three things get asked for by different people at
+ * different moments: branding for a paper, a person's details for a call, and
+ * paperwork before a deal is signed. Anything that is none of those stays a
+ * plain document.
+ */
+export type OrgFileCategory = "profile" | "contact" | "verification" | "document";
+
+export const ORG_FILE_CATEGORIES: { key: OrgFileCategory; label: string; note: string }[] = [
+  { key: "profile", label: "Company profile", note: "Logo, letterhead, brochure, anything that describes the company." },
+  { key: "contact", label: "Contact person profile", note: "The signature, ID or business card of the person you deal with." },
+  { key: "verification", label: "Verification documents", note: "Registration, KYC, tax identification — checked before a deal is signed." },
+  { key: "document", label: "Other files", note: "Agreements, price lists, anything else that belongs to the company." },
+];
+
 export interface LeadFile {
   id: number;
   name: string;
   url: string;
   mime: string;
+  /** Which folder of the company record a file belongs in. Absent on an older plugin. */
+  category?: OrgFileCategory;
   size_bytes: number;
   uploaded_by_name: string;
   created_at: string;
@@ -1074,6 +1093,14 @@ export interface MachineDetail {
   machine_description?: string;
   /** Who or what the machine is for, printed under the description. */
   suitable_for?: string;
+  /** What comes with the machine, one delivery per line. */
+  included?: string;
+  /** Key specifications, one per line. */
+  specs?: string;
+  /** Link to the full machine breakdown document. */
+  breakdown_url?: string;
+  /** Link to the product video. */
+  product_video_url?: string;
 }
 
 export interface QuoteItem extends MachineDetail {
@@ -1528,7 +1555,13 @@ export interface CatalogueItem {
   description: string;
   /** Who or what this machine is for, as written in the catalogue. */
   suitable_for?: string;
+  /** What comes with the machine, one delivery per line. */
+  included?: string;
   specs: string;
+  /** Link to the full machine breakdown document. */
+  breakdown_url?: string;
+  /** Link to the product video. */
+  product_video_url?: string;
   price: number;
   currency: string;
   image_url: string;
@@ -1618,6 +1651,10 @@ export function catalogueDocumentLine(
       .join("\n"),
     machine_description: (item.description || "").trim(),
     suitable_for: (item.suitable_for || "").trim(),
+    included: (item.included || "").trim(),
+    specs: (item.specs || "").trim(),
+    breakdown_url: (item.breakdown_url || "").trim(),
+    product_video_url: (item.product_video_url || "").trim(),
     qty: "1",
     price,
     currencyMatches,

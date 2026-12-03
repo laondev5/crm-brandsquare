@@ -15,7 +15,15 @@ import {
 
 type CatalogueLine = Pick<
   ReturnType<typeof catalogueDocumentLine>,
-  "description" | "machine_description" | "suitable_for" | "qty" | "price"
+  | "description"
+  | "machine_description"
+  | "suitable_for"
+  | "included"
+  | "specs"
+  | "breakdown_url"
+  | "product_video_url"
+  | "qty"
+  | "price"
 > & {
   basis?: CatalogueBasis | null;
 };
@@ -104,6 +112,10 @@ export default function DocumentCataloguePicker({
       description: line.description,
       machine_description: line.machine_description,
       suitable_for: line.suitable_for,
+      included: line.included,
+      specs: line.specs,
+      breakdown_url: line.breakdown_url,
+      product_video_url: line.product_video_url,
       qty: line.qty,
       price: line.price,
       basis,
@@ -137,7 +149,7 @@ export default function DocumentCataloguePicker({
         <Link href="/catalogue" target="_blank" rel="noopener noreferrer" className="underline">
           catalogue (opens in a new tab)
         </Link>.
-        {" "}A machine is copied in with its description and suitable-for in their own section, and its price already in {currency}, converted at today&apos;s market rate.
+        {" "}A machine is copied in with its description, suitable-for, what is included and its links in their own section, and its price already in {currency}, converted at today&apos;s market rate.
       </p>
       <Dialog open={open && canEdit} onOpenChange={(next) => {
         if (next && !canEdit) return;
@@ -156,10 +168,11 @@ export default function DocumentCataloguePicker({
           <DialogHeader>
             <DialogTitle>Add from catalogue</DialogTitle>
             <DialogDescription>
-              Copy the machine name and model into the pricing table. Its description and
-              &ldquo;Suitable for&rdquo; go into a separate Machine details section, where you can edit
-              them. Quantity starts at 1 and the price is converted to {currency} at today&apos;s
-              market rate. You can add the same machine more than once.
+              Copy the machine name and model into the pricing table. Its description, &ldquo;Suitable
+              for&rdquo;, &ldquo;What is included&rdquo;, specifications, breakdown and video links go
+              into a separate Machine details section, where you can edit them. Quantity starts at 1 and
+              the price is converted to {currency} at today&apos;s market rate. You can add the same
+              machine more than once.
             </DialogDescription>
           </DialogHeader>
           <label className="f" htmlFor={`${id}-search`}>
