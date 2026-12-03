@@ -53,12 +53,14 @@ function readForm(form: FormData): CatalogueInput {
 export interface DocumentLineMachine {
   name: string;
   model?: string;
+  category?: string;
   description?: string;
   suitable_for?: string;
   included?: string;
   specs?: string;
   breakdown_url?: string;
   product_video_url?: string;
+  image_url?: string;
   /** As typed on the document, in the document's own currency. */
   price?: string;
   currency?: string;
@@ -90,12 +92,14 @@ export async function addDocumentLineToCatalogueAction(
   const input: CatalogueInput = {
     name,
     model: (line.model || "").trim(),
+    category: (line.category || "").trim(),
     description: (line.description || "").trim(),
     suitable_for: (line.suitable_for || "").trim(),
     included: (line.included || "").trim(),
     specs: (line.specs || "").trim(),
     breakdown_url: (line.breakdown_url || "").trim(),
     product_video_url: (line.product_video_url || "").trim(),
+    image_url: (line.image_url || "").trim(),
     currency: (line.currency || "").trim().toUpperCase() || "USD",
     active: true,
   };

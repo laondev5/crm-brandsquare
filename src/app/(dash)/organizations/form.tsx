@@ -4,25 +4,24 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter, unstable_rethrow } from "next/navigation";
 import { saveOrganizationAction } from "@/app/actions/organizations";
 import { sendOrgFiles, type PendingOrgFile } from "@/lib/org-files-client";
+import FileDropzone from "@/components/file-dropzone";
 import { useToast } from "@/components/toast-provider";
 import { ORG_STATUSES, ORG_TYPES, type DashUser, type Organization, type OrgFileCategory, type OrgType } from "@/lib/types";
 
 /** The create form files, filed under the three profiles a company is built on. */
-const FILE_GROUPS: { name: string; category: OrgFileCategory; label: string; note: string }[] = [
+const FILE_GROUPS: { category: OrgFileCategory; label: string; note: string; accept?: string }[] = [
   {
-    name: "files_profile",
     category: "profile",
     label: "Company profile",
-    note: "Logo, letterhead, brochure. A PNG or SVG logo is the one that goes on your documents.",
+    note: "The logo that goes on your documents, plus letterhead or brochure if they have them.",
+    accept: "image/*,application/pdf",
   },
   {
-    name: "files_contact",
     category: "contact",
     label: "Contact person profile",
     note: "The signature, ID or business card of the person who signs.",
   },
   {
-    name: "files_verification",
     category: "verification",
     label: "Verification documents",
     note: "Registration, KYC, tax identification — what you check before a deal is signed.",
@@ -43,6 +42,12 @@ export default function OrganizationForm({
   const [attaching, setAttaching] = useState(false);
   const { notify, dismiss } = useToast();
   const [kind, setKind] = useState<OrgType>(organization?.org_type ?? "partner");
+  const [picked, setPicked] = useState<Record<OrgFileCategory, File[]>>({
+    document: [],
+    profile: [],
+    contact: [],
+    verification: [],
+  });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -50,17 +55,11 @@ export default function OrganizationForm({
     const form = new FormData(event.currentTarget);
 
     // The files are held back and sent once the company exists, so the record
-    // itself crosses the wire as text. Anything left in the FormData would ride
-    // the request body up to the host's 4.5 MB ceiling.
-    const queued: PendingOrgFile[] = [];
-    if (!organization) {
-      for (const group of FILE_GROUPS) {
-        for (const file of form.getAll(group.name)) {
-          if (file instanceof File && file.size > 0) queued.push({ category: group.category, file });
-        }
-        form.delete(group.name);
-      }
-    }
+    // itself crosses the wire as text — file bytes never ride the request body
+    // up to the host's 4.5 MB ceiling.
+    const queued: PendingOrgFile[] = organization
+      ? []
+      : FILE_GROUPS.flatMap((group) => picked[group.category].map((file) => ({ category: group.category, file })));
 
     dismiss();
     startTransition(async () => {
@@ -207,20 +206,32 @@ export default function OrganizationForm({
 
       {!organization && (
         <>
-          <h2 style={{ marginTop: 18 }}>Files</h2>
-          <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "0 0 10px", lineHeight: 1.5 }}>
-            Optional, and they go up as soon as the company is created. You can add more, or preview what is
-            already here, from the Files tab on the company page.
+          <h2 style={{ marginTop: 22 }}>Files</h2>
+          <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "0 0 12px", lineHeight: 1.5 }}>
+            Optional. Each kind of paperwork has its own place, so a logo cannot end up filed as a tax
+            certificate. They go up once the company is created; you can add more, or preview what is
+            here, from the Files tab afterwards.
           </p>
-          <div className="qt-grid">
-            {FILE_GROUPS.map((group) => (
-              <label className="f" key={group.name}>
-                <span>{group.label}</span>
-                <input type="file" name={group.name} multiple />
-                <small style={{ color: "var(--muted)", fontSize: 11.5 }}>{group.note}</small>
-              </label>
-            ))}
-          </div>
+          {FILE_GROUPS.map((group) => (
+            <FileDropzone
+              key={group.category}
+              label={group.label}
+              note={group.note}
+              accept={group.accept}
+              files={picked[group.category]}
+              disabled={pending}
+              busy={attaching}
+              onAdd={(added) =>
+                setPicked((all) => ({ ...all, [group.category]: [...all[group.category], ...added] }))
+              }
+              onRemove={(file) =>
+                setPicked((all) => ({
+                  ...all,
+                  [group.category]: all[group.category].filter((f) => f !== file),
+                }))
+              }
+            />
+          ))}
         </>
       )}
 

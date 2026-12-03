@@ -20,6 +20,9 @@ interface Line {
   specs: string;
   breakdown_url: string;
   product_video_url: string;
+  machine_model: string;
+  machine_category: string;
+  machine_image_url: string;
   qty: string;
   line_total: string;
   /** Set on lines copied from the catalogue, so a currency change can re-price
@@ -36,6 +39,9 @@ const blank = (): Line => ({
   specs: "",
   breakdown_url: "",
   product_video_url: "",
+  machine_model: "",
+  machine_category: "",
+  machine_image_url: "",
   qty: "1",
   line_total: "",
   basis: null,
@@ -54,6 +60,9 @@ function linesFrom(receipt: Receipt | null): Line[] {
       specs: clean.specs ?? "",
       breakdown_url: clean.breakdown_url ?? "",
       product_video_url: clean.product_video_url ?? "",
+      machine_model: clean.machine_model ?? "",
+      machine_category: clean.machine_category ?? "",
+      machine_image_url: clean.machine_image_url ?? "",
       qty: String(clean.qty),
       line_total: String(clean.line_total),
     };
@@ -104,6 +113,9 @@ export default function ReceiptEditor({
       specs?: string;
       breakdown_url?: string;
       product_video_url?: string;
+      machine_model?: string;
+      machine_category?: string;
+      machine_image_url?: string;
     }[];
   };
   defaults?: DocSettings | null;
@@ -124,6 +136,9 @@ export default function ReceiptEditor({
             specs: clean.specs ?? "",
             breakdown_url: clean.breakdown_url ?? "",
             product_video_url: clean.product_video_url ?? "",
+            machine_model: clean.machine_model ?? "",
+            machine_category: clean.machine_category ?? "",
+            machine_image_url: clean.machine_image_url ?? "",
             qty: String(clean.qty),
             line_total: String(clean.line_total),
             basis: null,
@@ -383,6 +398,9 @@ export default function ReceiptEditor({
             specs,
             breakdown_url,
             product_video_url,
+            machine_model,
+            machine_category,
+            machine_image_url,
             qty,
             price,
             basis,
@@ -397,6 +415,9 @@ export default function ReceiptEditor({
               specs,
               breakdown_url,
               product_video_url,
+              machine_model,
+              machine_category,
+              machine_image_url,
               qty,
               line_total: price,
               basis: basis ?? null,
@@ -492,11 +513,17 @@ export default function ReceiptEditor({
             specs: line.specs,
             breakdown_url: line.breakdown_url,
             product_video_url: line.product_video_url,
+            machine_model: line.machine_model,
+            machine_category: line.machine_category,
+            machine_image_url: line.machine_image_url,
             price: line.line_total,
             currency: currencyCode,
           }))}
           canEdit={canEdit && !pending}
-          onChange={(i, patch) => set(i, patch)}
+          onChange={(i, patch) => {
+            const { label, ...rest } = patch;
+            set(i, label === undefined ? rest : { ...rest, description: label });
+          }}
         />
       </DocumentSection>
 

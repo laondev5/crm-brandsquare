@@ -22,6 +22,9 @@ type CatalogueLine = Pick<
   | "specs"
   | "breakdown_url"
   | "product_video_url"
+  | "machine_model"
+  | "machine_category"
+  | "machine_image_url"
   | "qty"
   | "price"
 > & {
@@ -116,6 +119,9 @@ export default function DocumentCataloguePicker({
       specs: line.specs,
       breakdown_url: line.breakdown_url,
       product_video_url: line.product_video_url,
+      machine_model: line.machine_model,
+      machine_category: line.machine_category,
+      machine_image_url: line.machine_image_url,
       qty: line.qty,
       price: line.price,
       basis,

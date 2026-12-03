@@ -1101,6 +1101,11 @@ export interface MachineDetail {
   breakdown_url?: string;
   /** Link to the product video. */
   product_video_url?: string;
+  /** Not printed: what the machine needs before it can be listed in the
+   *  catalogue, so a hand-typed line can be filed there without retyping. */
+  machine_model?: string;
+  machine_category?: string;
+  machine_image_url?: string;
 }
 
 export interface QuoteItem extends MachineDetail {
@@ -1655,6 +1660,10 @@ export function catalogueDocumentLine(
     specs: (item.specs || "").trim(),
     breakdown_url: (item.breakdown_url || "").trim(),
     product_video_url: (item.product_video_url || "").trim(),
+    // Kept for the line's catalogue entry, not for the paper.
+    machine_model: shortModel(item.model || ""),
+    machine_category: (item.category || "").trim(),
+    machine_image_url: (item.image_url || "").trim(),
     qty: "1",
     price,
     currencyMatches,

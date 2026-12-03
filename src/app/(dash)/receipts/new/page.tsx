@@ -54,6 +54,15 @@ export default async function NewReceiptPage({
       description: item.description,
       qty: item.qty,
       line_total: item.line_total,
+      machine_description: item.machine_description,
+      suitable_for: item.suitable_for,
+      included: item.included,
+      specs: item.specs,
+      breakdown_url: item.breakdown_url,
+      product_video_url: item.product_video_url,
+      machine_model: item.machine_model,
+      machine_category: item.machine_category,
+      machine_image_url: item.machine_image_url,
     })),
   };
 

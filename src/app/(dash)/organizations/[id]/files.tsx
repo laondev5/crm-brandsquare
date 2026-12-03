@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { deleteOrgFileAction } from "@/app/actions/files";
 import { sendOrgFiles } from "@/lib/org-files-client";
+import FileDropzone from "@/components/file-dropzone";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ORG_FILE_CATEGORIES, humanSize, type LeadFile, type OrgFileCategory } from "@/lib/types";
 
@@ -31,6 +32,13 @@ export default function OrgFiles({
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, startTransition] = useTransition();
   const [preview, setPreview] = useState<LeadFile | null>(null);
+  const [queued, setQueued] = useState<Record<OrgFileCategory, File[]>>({
+    document: [],
+    profile: [],
+    contact: [],
+    verification: [],
+  });
+  const [sending, setSending] = useState<OrgFileCategory | null>(null);
 
   // A file uploaded straight to WordPress is invisible here until the server
   // re-renders, so a refresh replaces the list — and only then, or a delete
@@ -40,13 +48,16 @@ export default function OrgFiles({
     setFiles(initial);
   }
 
-  const attach = (category: OrgFileCategory, chosen: FileList | null) => {
-    const list = Array.from(chosen ?? []);
+  const attach = (category: OrgFileCategory, list: File[]) => {
     if (!list.length) return;
     setErrors([]);
+    setQueued((all) => ({ ...all, [category]: list }));
+    setSending(category);
     startTransition(async () => {
       const problems = await sendOrgFiles(orgId, list.map((file) => ({ category, file })));
       setErrors(problems);
+      setQueued((all) => ({ ...all, [category]: [] }));
+      setSending(null);
       // The browser spoke to WordPress directly, so only a fresh render from the
       // server knows which of them actually landed.
       router.refresh();
@@ -88,34 +99,49 @@ export default function OrgFiles({
             <div className="row" style={{ gap: 8 }}>
               <h3 style={{ margin: 0, fontSize: 13.5 }}>{group.label}</h3>
               <div style={{ flex: 1 }} />
-              {canWrite && (
-                <label className="btn ghost sm">
-                  {busy ? "Working…" : "Attach"}
-                  <input
-                    type="file"
-                    multiple
-                    hidden
-                    disabled={busy}
-                    onChange={(e) => {
-                      attach(group.key, e.target.files);
-                      // Choosing the same file again fires no change event, so the
-                      // picker is cleared once it has been read.
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-              )}
+              <small style={{ color: "var(--muted)" }}>
+                {mine.length} {mine.length === 1 ? "file" : "files"}
+              </small>
             </div>
             <p style={{ margin: "4px 0 8px", fontSize: 12.5, color: "var(--muted)" }}>{group.note}</p>
 
+            {canWrite && (
+              <FileDropzone
+                bare
+                accept={group.key === "profile" ? "image/*,application/pdf" : undefined}
+                files={queued[group.key]}
+                busy={sending === group.key}
+                disabled={busy && sending !== group.key}
+                onAdd={(added) => attach(group.key, added)}
+                onRemove={(file) =>
+                  setQueued((all) => ({
+                    ...all,
+                    [group.key]: all[group.key].filter((f) => f !== file),
+                  }))
+                }
+              />
+            )}
+
             {mine.length === 0 ? (
-              <p className="empty" style={{ margin: 0, padding: "2px 0 6px" }}>
+              <p className="empty" style={{ margin: "8px 0 0", padding: "2px 0 6px" }}>
                 Nothing here yet.
               </p>
             ) : (
-              <ul className="filelist">
+              <ul className="filelist" style={{ marginTop: canWrite ? 10 : 0 }}>
                 {mine.map((f) => (
-                  <li key={f.id}>
+                  <li key={f.id} className="org-files__row">
+                    {/^image\/(png|jpeg|gif|webp)$/i.test(f.mime || "") ? (
+                      <img
+                        src={`/api/org-files/${f.id}`}
+                        alt=""
+                        className="org-files__thumb"
+                        aria-hidden
+                      />
+                    ) : (
+                      <span className="org-files__thumb org-files__thumb--doc" aria-hidden>
+                        {/pdf/i.test(f.mime || "") || /\.pdf$/i.test(f.name) ? "PDF" : "DOC"}
+                      </span>
+                    )}
                     <button
                       type="button"
                       className="org-files__name"

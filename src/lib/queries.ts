@@ -1084,6 +1084,9 @@ export interface QuoteInput {
     specs?: string;
     breakdown_url?: string;
     product_video_url?: string;
+    machine_model?: string;
+    machine_category?: string;
+    machine_image_url?: string;
   }[];
 }
 
@@ -1942,6 +1945,9 @@ export interface InvoiceInput {
     specs?: string;
     breakdown_url?: string;
     product_video_url?: string;
+    machine_model?: string;
+    machine_category?: string;
+    machine_image_url?: string;
   }[];
 }
 
@@ -2027,6 +2033,9 @@ export interface ReceiptInput {
     specs?: string;
     breakdown_url?: string;
     product_video_url?: string;
+    machine_model?: string;
+    machine_category?: string;
+    machine_image_url?: string;
   }[];
 }
 

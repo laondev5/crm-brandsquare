@@ -21,6 +21,9 @@ interface Line {
   specs: string;
   breakdown_url: string;
   product_video_url: string;
+  machine_model: string;
+  machine_category: string;
+  machine_image_url: string;
   qty: string;
   unit_price: string;
   /** Set on lines copied from the catalogue, so a currency change can re-price
@@ -38,6 +41,9 @@ const blank = (): Line => ({
   specs: "",
   breakdown_url: "",
   product_video_url: "",
+  machine_model: "",
+  machine_category: "",
+  machine_image_url: "",
   qty: "1",
   unit_price: "",
   basis: null,
@@ -57,6 +63,9 @@ function linesFrom(quote: Quote | null): Line[] {
       specs: clean.specs ?? "",
       breakdown_url: clean.breakdown_url ?? "",
       product_video_url: clean.product_video_url ?? "",
+      machine_model: clean.machine_model ?? "",
+      machine_category: clean.machine_category ?? "",
+      machine_image_url: clean.machine_image_url ?? "",
       qty: String(clean.qty),
       unit_price: String(clean.unit_price),
     };
@@ -297,6 +306,9 @@ export default function QuoteEditor({
             specs,
             breakdown_url,
             product_video_url,
+            machine_model,
+            machine_category,
+            machine_image_url,
             qty,
             price,
             basis,
@@ -311,6 +323,9 @@ export default function QuoteEditor({
               specs,
               breakdown_url,
               product_video_url,
+              machine_model,
+              machine_category,
+              machine_image_url,
               qty,
               unit_price: price,
               basis: basis ?? null,
@@ -421,11 +436,18 @@ export default function QuoteEditor({
             specs: line.specs,
             breakdown_url: line.breakdown_url,
             product_video_url: line.product_video_url,
+            machine_model: line.machine_model,
+            machine_category: line.machine_category,
+            machine_image_url: line.machine_image_url,
             price: line.unit_price,
             currency: currencyCode,
           }))}
           canEdit={canEdit && !pending}
-          onChange={(i, patch) => set(i, patch)}
+          onChange={(i, patch) => {
+            const { label, ...rest } = patch;
+            set(i, label === undefined ? rest : { ...rest, description: label });
+          }}
+          onPriceChange={(i, price) => set(i, { unit_price: price })}
         />
       </DocumentSection>
 
